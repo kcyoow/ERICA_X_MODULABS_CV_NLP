@@ -1,6 +1,6 @@
 # 최종 프로젝트 아이디어 후보
 
-12/1 수업(특강 대신 아이디어 확인)에서 낼 후보를 모아 둔다. 아직 정한 주제가 아니다. 프로젝트 개요와 평가 기준은 [README](README.md)에 있다.
+12/1 수업(특강 대신 아이디어 확인)에서 낼 후보를 모아 둔다. 후보 3·4는 12/3에 더했다. 아직 정한 주제가 아니다. 프로젝트 개요와 평가 기준은 [README](README.md)에 있다.
 
 ## 후보 1. 머더 미스터리 메이커 — LLM이 만들고, 코드가 논리를 검사한다
 
@@ -291,3 +291,269 @@ LLM은 원장에 있는 사실만으로 시트와 단서 문장을 쓴다. 문�
 - [The Path Not Taken: RLVR Provably Learns Off the Principals](https://arxiv.org/abs/2511.08567)
 - 방향 1·3·4 관련: [DART-ES](https://arxiv.org/abs/2610.06993), [비동기 ES](https://arxiv.org/abs/2610.04196), [ES와 GRPO 비교](https://arxiv.org/abs/2608.27351), [AGZO](https://arxiv.org/abs/2601.17261), [EA4LLM](https://arxiv.org/abs/2510.10603), [AdaLeZO](https://aclanthology.org/2026.findings-acl.1999.pdf)
 - 코드: [es-at-scale](https://github.com/VsonicV/es-at-scale)
+
+## 후보 3. 논문-코드 연결 리더 — 문단을 코드 파라미터와 레퍼런스 위키에 잇는다
+
+12/03에 정리했다. 6월에 혼자 만들어 해커톤에 낸 PaperLens Lab(공개 저장소 `kcyoow/paperlens-lab`)의 아이디어에서 출발한다. 코드는 가져오지 않고 새로 쓴다.
+
+### 한 줄 소개
+
+논문 PDF를 올리면 문단별로 번역·요약·질문을 할 수 있다. 문단을 누르면 그 문단이 설명하는 코드 위치와, 그 문단이 정하는 파라미터만 골라 보여 주고, 값을 바꿔 직접 돌려 볼 수 있다. 읽은 논문과 그 레퍼런스는 LLM이 위키로 정리해 쌓고, 새 PDF가 올라오면 위키의 어떤 내용과 이어지는지 문단 단위로 알려 준다.
+
+### 풀려는 문제
+
+- **문장과 코드 사이가 멀다.** 논문을 읽다가 "이 문장이 코드에서 어디이고, 이 값을 바꾸면 결과가 어떻게 달라지나"를 확인하려면 저장소를 직접 뒤지고 환경을 맞춰 돌려야 한다.
+- **논문과 코드가 다를 때가 많다.** 논문-코드 불일치 데이터셋 SciCoQA(ACL 2026)에서 가장 좋은 모델도 실제 불일치의 46.7%만 찾았다.
+- **읽은 것이 쌓이지 않는다.** 대부분의 논문 대화 도구는 질문할 때마다 문서에서 관련 조각을 처음부터 다시 찾는다(RAG). 새 논문이 이미 읽은 어떤 개념·설정과 이어지는지는 사람이 기억해야 한다.
+
+### 기능
+
+세 층으로 나눈다. 층 2가 이 후보의 핵심이다.
+
+| 층 | 하는 일 | 직접 만드나 |
+|---|---|---|
+| 1. 리더 | PDF를 문단으로 나눠 보여 주기, 번역, 핵심 요약, 고른 문단에 질문하기 | 문단 나누기와 질문만 직접 만든다. 번역은 기존 도구나 API를 쓴다 |
+| 2. 문단 ↔ 코드 ↔ 파라미터 | 문단에 해당하는 코드의 함수·줄을 찾는다. 그 문단이 정하는 파라미터만 골라 표로 보여 준다(논문 값, 코드 값, 양쪽 출처). 두 값이 다르면 표시한다. 미리 등록한 논문은 파라미터를 바꿔 몇 초 안에 결과를 보여 준다 | 직접 만든다 |
+| 3. 레퍼런스 위키 | 읽은 논문과 그 레퍼런스를 LLM이 개념·방법·파라미터 페이지로 정리해 쌓는다. 새 PDF가 오면 문단마다 이어지는 위키 페이지와 달라진 점을 알려 준다 | 작게 직접 만든다 |
+
+**층 2에서 "파라미터"를 고르는 기준**: 그 문단에 나오고 코드에도 정의된 값만 고른다. 배치 크기, 시드, 파일 경로처럼 실행에만 필요한 값은 뺀다. 예: Transformer 논문의 학습률 스케줄 문단에는 warmup_steps = 4000과 d_model이 나온다. 이 둘을 코드에서 학습률을 계산하는 함수의 인자와 잇는다.
+
+### LLM 위키란
+
+카파시가 2026년 4월에 공유한 개인 지식 베이스 방식이다("LLM Wiki" gist).
+
+- **세 층**: 원본 자료(논문·글. LLM은 읽기만 하고 고치지 않는다), 위키(LLM이 쓰고 고치는 마크다운 페이지: 요약, 개념 페이지, 비교. 서로 링크한다), 스키마(위키 구조와 작업 순서를 적은 규칙 파일. 예: CLAUDE.md).
+- **세 작업**: 넣기(새 자료를 읽고 요약 페이지를 쓰고 관련 페이지를 고친다. 자료 하나가 페이지 10~15개를 건드릴 수 있다), 묻기(위키에서 답하고, 좋은 답은 새 페이지로 다시 넣는다), 점검(페이지 사이 모순, 낡은 주장, 아무 데서도 링크하지 않는 페이지, 빠진 링크를 찾는다).
+- **목록 파일**: index.md(모든 페이지와 한 줄 요약)와 log.md(작업 기록). 자료 100개·페이지 수백 개 규모까지는 index.md를 먼저 읽는 방식으로 임베딩 검색 없이도 잘 된다고 했다.
+- **RAG와 다른 점**: 질문할 때마다 다시 찾지 않고, 정리한 결과가 쌓인다.
+
+이 후보에 적용하면 다음과 같다.
+
+- **원본**: 올린 PDF, 그 레퍼런스(참고문헌 목록에서 찾은 논문의 초록이나 본문), 코드 저장소
+- **위키 페이지**: 논문 요약, 개념(예: 학습률 워밍업), 방법(예: LoRA), 파라미터(예: warmup_steps가 논문·코드마다 어떤 값이었나), 비교
+- **새 PDF 알림**: 넣기 결과를 문단 단위로 보여 준다. 문단마다 이어지는 위키 페이지와 관계(같은 개념, 방법을 바꿈, 파라미터 값이 다름, 주장이 어긋남, 위키에 아직 없는 개념)를 단다. 예: "이 문단의 워밍업 설정은 위키 [학습률 워밍업] 페이지의 Transformer 논문 값(4000)과 다르다."
+- **군집**: 위키를 기본으로 하고, 페이지가 많아지면 임베딩이나 공동 인용(두 논문을 함께 인용한 논문 수)으로 묶은 군집을 목차로만 쓴다. 수업 기간에 쌓을 논문은 100편보다 훨씬 적다.
+- **레퍼런스 찾기**: 참고문헌 목록을 파싱하고, Semantic Scholar나 OpenAlex 같은 공개 서지 API로 초록과 인용 관계를 가져온다. 쓸 API의 제한은 구현 전에 확인한다.
+
+### 이미 나온 것 (12/03 검색 기준)
+
+| 기능 | 이미 나온 것 | 남은 틈 |
+|---|---|---|
+| 번역·문단·요약·질문 | Moonlight(사용자 40만 명 이상, 원문 줄 단위 번역·요약·채팅), PDFKOR(문장 단위 옆 번역과 질문, 월 30쪽 무료), OpenPaper(원문·번역 문장 짝 표시, MIT 오픈소스), PDFMathTranslate(수식·레이아웃을 유지한 PDF 번역, 오픈소스) | 거의 없다. 가져다 쓴다 |
+| 논문 ↔ 코드 | alphaXiv(공식 MCP 서버에 논문 코드 저장소의 파일을 읽는 도구가 있음), PaperTrail(논문 개념에 맞는 코드 함수를 찾아 일치 여부 판정), SciCoQA·Dude(논문-코드 불일치 찾기) | 읽는 화면에서 문단마다 코드 위치를 붙여 주는 리더는 못 찾음 |
+| 파라미터 조절·실행 | Paper2Agent(Nature 2026: 논문과 코드를 실행 가능한 에이전트로 바꿈, 계산생물학 논문 100편 중 74편 성공), Paper2Code(ICLR 2026: 논문으로 코드를 만들며 핵심 하이퍼파라미터를 설정 파일로 뺌), Hugging Face 논문 페이지의 데모(Spaces, 저자나 사용자가 논문마다 직접 만든 것) | 문단이 정하는 파라미터만 자동으로 골라 바꿔 보게 하는 것은 못 찾음 |
+| 레퍼런스 정리·새 논문 알림 | Connected Papers(공동 인용·서지 결합으로 관련 논문 그래프), ResearchRabbit·Litmaps(모음과 이어지는 새 논문 알림), Semantic Scholar Research Feeds(라이브러리 폴더로 새 논문 추천), Moonlight(라이브러리 기반 추천) | 모두 논문 단위다. 새 논문의 어느 문단이 내가 읽은 어떤 개념·설정과 이어지는지는 알려 주지 않음 |
+| LLM이 쓰는 위키 | 카파시의 LLM Wiki(개인용 방식, 구현은 각자), STORM(위키백과식 글 생성), WikiCrow·PaperQA2(유전자 위키 글), OpenScholar(Nature 2026: 인용을 단 문헌 종합), AutoSurvey(서베이 자동 작성) | 주제 하나로 글을 한 번에 쓰는 방식이 많다. 코드·파라미터를 위키에 넣는 것은 못 찾음 |
+
+표의 "못 찾음"은 12/03 검색 기준이고 "없음"이 아니다. 하나하나는 이미 있고, 새로운 점은 조합(읽는 화면 + 문단 단위 코드·파라미터 + 쌓이는 위키)이다.
+
+### 출발점: PaperLens Lab에서 가져오는 것과 새로 하는 것
+
+- **PaperLens Lab**: 6월 Build Small 해커톤에 낸 프로젝트다. 공개 저장소의 커밋은 6/12~6/16이고, 저장소·Hugging Face Space·데모 영상이 공개돼 있다.
+- **있던 것**: PDF·arXiv 불러오기, 원문 리더, 일부 문단 한국어 번역, 고른 문단에 질문하기. 논문에서 실험 방향을 고르면 모델이 실험 코드를 써서 Modal GPU에서 돌리는 Lab 모드. 논문에 적힌 GitHub 저장소 찾기. Exact 모드에서는 에이전트가 셸 명령으로 저장소를 clone해 읽고 실행할 수 있었다. 논문 문단과 아이디어를 JSONL 메모리로 남기기.
+- **남은 약점(README에 적어 둔 것)**: 실험 자동 설계가 가장 불안정한 부분이었다. 한국어 번역은 데모용으로 앞부분 몇 문단만 남겼다.
+- **이번에 바꾸는 것**
+  - 모델이 실험 코드를 지어내지 않는다. 논문이 링크한 구현(없거나 낡았으면 널리 쓰는 구현)에서 파라미터만 꺼내 돌리므로, 결과가 실제 구현에서 나온다.
+  - 번역은 직접 만들지 않는다.
+  - 문단을 코드 위치·파라미터에 잇는 기능과, 개념별로 정리되는 위키는 PaperLens에 없던 것이다(README와 백엔드 코드로 확인). PaperLens의 메모리는 기록을 쌓기만 하고 개념별 페이지로 정리하지 않았다.
+- 6-pager와 발표에서 출발점을 먼저 밝힌다.
+
+### 범위 (12/15까지)
+
+| 우선순위 | 할 것 |
+|---|---|
+| 꼭 | 층 1의 문단 나누기(층 2의 전제). 층 2: 저장소가 있는 논문이면 문단 ↔ 코드 연결과 파라미터 표, 미리 고른 논문 3편은 파라미터를 바꿔 실행 |
+| 여유가 있으면 | 층 3. 논문 3~5편과 그 레퍼런스로 작은 위키를 만들고, 새 PDF 하나를 넣었을 때 문단별 연결 알림 |
+| 하지 않음 | 레이아웃을 유지한 PDF 번역 직접 구현, 아무 저장소나 자동 설치·실행, 학습이 필요한 파라미터 실행 |
+
+실행할 논문은 CPU로 몇 초 안에 결과가 나오는 것으로 고른다. 저자 코드가 가볍고 지금도 돌아가면 그것을 쓰고, 아니면 널리 쓰는 구현을 쓰되 화면에 어느 구현인지 밝힌다. 예:
+
+- BPE(Sennrich 외 2016): 병합 횟수 → 토큰화 결과. 저자 코드 `rsennrich/subword-nmt`
+- LoRA(Hu 외 2021): r → 학습되는 파라미터 수. α는 파라미터 수와 상관없고 업데이트를 α/r배로 키우거나 줄인다. 저자 코드 `microsoft/LoRA`(loralib)
+- Nucleus sampling(Holtzman 외 2020): top-p, temperature → 작은 모델의 생성 결과. 공식 저장소(`ari-holtzman/degen`)가 Hugging Face Transformers 구현을 쓰라고 안내한다
+- Transformer(Attention Is All You Need) 학습률 스케줄: warmup_steps, d_model → 학습률 곡선. 원 코드 tensor2tensor는 지원이 끝나 2023년에 보관 처리됐으므로, 논문의 학습률 식을 그대로 옮긴 구현을 쓴다
+
+### 평가
+
+- **문단 → 코드 연결**: 데모 논문에서 문단-코드 쌍 50개 정도를 손으로 맞혀 두고, 맞는 코드가 상위 3개 안에 드는 비율(top-3 정확도)을 잰다.
+- **파라미터 추출**: 파라미터 50개 정도로 빠뜨린 것과 잘못 뽑은 것을 센다(precision/recall).
+- **값 불일치 표시**: 여유가 있으면 SciCoQA의 실제 불일치 일부로 확인한다.
+- **실행**: 화면에서 바꾼 값의 결과가 연결한 구현을 직접 돌린 결과와 같은지 본다.
+- **위키 알림(층 3을 하면)**: 새 PDF 하나의 문단별 연결을 사람이 맞다·틀리다로 판정한다.
+
+### 일정 예
+
+12/3 기획 → 12/8까지 PDF 문단 나누기, 코드 색인(함수·인자·기본값, 설정 파일, argparse, README의 실행 명령), 데모 논문 3편 고르기 → 12/10까지 문단 ↔ 코드 연결, 파라미터 표, 실행 화면 → 12/12까지 평가 라벨링과 측정, 여유가 있으면 위키 → 12/14까지 발표 자료 → 12/15 발표
+
+3명이면 리더(층 1), 연결·추출·평가(층 2), 실행 화면·위키(층 2의 실행, 층 3)로 나눌 수 있다.
+
+### 위험과 한계
+
+- **아무 저장소나 돌릴 수는 없다.** Paper2Agent처럼 무거운 파이프라인도 100편 중 74편만 성공했다. 연구 코드 환경을 맞추는 일은 에이전트에게도 어렵다(ResearchEnvBench, IJCAI 2026: 주로 의존성 해결과 버전 맞추기에서 실패). 학습이 필요한 파라미터는 한 번 돌리는 데 몇 시간이 걸려 바꿔 보기에 못 쓴다. 그래서 실행은 미리 고른 논문의 몇 초짜리 계산으로 한정한다.
+- **파라미터 기준이 흐리면 평가가 안 된다.** 위 기준(문단에 나오고 코드에 정의된 값)을 처음에 고정한다.
+- **코드 값은 함수 기본값에만 있지 않다.** 하이퍼파라미터는 설정 파일, 실행 스크립트, 명령줄 인자에 있는 경우가 많다. 이것들을 색인하지 않으면 논문 값과 코드 값이 다르다는 표시가 틀리게 나온다.
+- **남의 코드를 실행한다.** 등록한 논문의 정해진 함수만 부르고, 임의 코드는 실행하지 않는다.
+- **리더 기능은 기존 서비스와 겹친다.** 발표에서 "Moonlight 쓰면 되지 않나"에 답하는 것은 층 2·3이다.
+- **위키까지 넣으면 범위가 커진다.** 위키는 "여유가 있으면"으로 두고, 하더라도 논문 3~5편 규모로 한다.
+- **LLM이 쓴 위키 글에는 근거 없는 일반화가 섞인다.** AutoSurvey 분석에서 근거가 없는 주장의 51%가 출처보다 넓게 일반화한 경우였다. 위키 문장마다 원문 문단 출처를 단다.
+- **출발점이 공개된 개인 작업이다.** 코드는 새로 쓰고 아이디어만 가져온다는 점을 먼저 밝힌다. 팀으로 하면 결과물은 팀 것이므로, 나중에 PaperLens에 합치려면 라이선스를 처음에 정해 둔다.
+
+### 참고 (12/03 확인)
+
+- 리더: [Moonlight](https://themoonlight.io/), [PDFKOR](https://pdfkor.com/), [OpenPaper](https://github.com/sionic-ai/openpaper), [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate)
+- 논문 ↔ 코드: [alphaXiv MCP 문서](https://www.alphaxiv.org/docs/mcp), [PaperTrail](https://github.com/alilok7/PaperTrail), [SciCoQA](https://aclanthology.org/2026.acl-long.1795/) (ACL 2026), [Dude](https://aclanthology.org/2026.emnlp-main.1017.pdf) (EMNLP 2026)
+- 실행: [Paper2Agent](https://www.nature.com/articles/s41586-026-11044-y) (Nature 2026, [100편 중 74편](https://snorkel.ai/blog/paper2agent-reimagining-research-papers-as-interactive-and-reliable-ai-agents/)), [Paper2Code](https://github.com/going-doer/Paper2Code) (ICLR 2026), [Hugging Face 논문 페이지](https://huggingface.co/docs/hub/main/paper-pages), [ResearchEnvBench](https://ijcai.org/proceedings/2026/48) (IJCAI 2026)
+- 데모 구현: [subword-nmt](https://github.com/rsennrich/subword-nmt), [loralib](https://github.com/microsoft/LoRA), [LoRA 논문](https://arxiv.org/abs/2106.09685), [degen](https://github.com/ari-holtzman/degen), [tensor2tensor](https://github.com/tensorflow/tensor2tensor)(지원 종료, 보관 처리)
+- 위키·레퍼런스: [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) (카파시, [처음 소개한 글](https://x.com/karpathy/status/2039805659525644595)), [Connected Papers](https://www.connectedpapers.com/), [ResearchRabbit](https://www.researchrabbit.ai/), [Litmaps](https://www.litmaps.com/), [Semantic Scholar Research Feeds](https://www.semanticscholar.org/faq/what-are-research-feeds), [STORM](https://aclanthology.org/2024.naacl-long.347/) (NAACL 2024), [PaperQA2·WikiCrow](https://www.futurehouse.org/research/engineering-blog-journey-to-superhuman-performance-on-scientific-tasks), [OpenScholar](https://www.nature.com/articles/s41586-025-10072-4) (Nature 2026), [AutoSurvey](https://proceedings.neurips.cc/paper_files/paper/2024/file/d07a9fc7da2e2ec0574c38d5f504d105-Paper-Conference.pdf) (NeurIPS 2024)
+
+## 후보 4. 맛 검증 모듈로 확인하며 만드는 한국어 레시피 LLM (K-FlavorGraph)
+
+12/03에 논의하며 정리했다. 후보 2와 마찬가지로 아직 해 둔 작업이 없는 새 후보다.
+
+### 한 줄 소개
+
+한국어 레시피와 향미 화학 화합물 그래프를 합쳐 **한국어 확장 맛 임베딩**(K-FlavorGraph)과 **다차원 맛 검증 모듈**을 만든다. LLM이 레시피를 쓰면 맛 검증 모듈이 재료 궁합·맛 균형(5미 근사)·제약을 정량 채점해 피드백을 돌려주고, 이 모듈을 학습 신호로 삼아 한국어 소형 LLM을 QLoRA(SFT/DPO)로 파인튜닝한다.
+
+### FlavorGraph와 맛 검증 모듈이란
+
+- **FlavorGraph**(`lamypark/FlavorGraph`, 고려대·Sony AI, *Scientific Reports* 2021): 100만+ 영문 레시피(Recipe1M)의 재료 공출현과 FlavorDB·HyperFoods의 약 1,561개 향미 화학 분자를 합친 이종 그래프(약 8천 노드, 14.7만 엣지)다. `Metapath2Vec` 변형(FlavorGraph2Vec)으로 300차원 식재료 임베딩을 학습한다.
+- **원본 파일 구성**
+  - `input/nodes_191120.csv`, `input/edges_191120.csv`: 원본 그래프 DB다(노드 8,298개, 엣지 147,179개. 12/03에 CSV를 직접 세어 확인). 실제 칸은 `node_type`(ingredient 6,653 / compound 1,645)과 `is_hub`(재료는 hub 416 / no_hub 6,237, 화합물은 food 1,561 / drug 84)다. 메타패스에서는 이것을 줄여 **`C`**(화합물), **`H`**(화학 정보가 있는 허브 재료, `is_hub=hub`), **`N`**(화학 DB에 없는 비허브 재료, `is_hub=no_hub`)로 쓴다. 화합물 엣지가 있는 재료는 417개이고 그중 416개가 허브라, 한국어 재료를 화학 정보에 이을 앵커는 사실상 416개다.
+  - `input/paths/`의 209MB `Generated pairing paths` 파일: 맛 DB 자체가 아니라 위 그래프 위를 미리 걸어 둔 랜덤워크(메타패스) 경로 파일이다. 이 파일이 없어도 `nodes/edges` CSV에서 경로를 직접 새로 생성해 학습할 수 있다.
+  - `input/node2fp_revised_1120.pickle`: 화학 구조 예측(CSP) 레이어를 켜서 학습할 때 쓰는 화합물 지문 파일이다.
+- **중요한 한계와 보완**: FlavorGraph의 `nodes/edges`에는 "단맛·짠맛·신맛·쓴맛·감칠맛" 같은 맛 라벨이 직접 들어 있지 않다(재료 간 공출현과 공유 화합물만 담는다). 처음에는 `FlavorDB`(분자별 향미 프로파일)와 `FartDB`(분자→기본 맛 라벨)를 조인해 맛 검증 모듈을 만들 계획이었지만, 12/03 확인 결과 이것만으로는 5미를 잴 수 없다. 그래서 맛 균형은 한국 식품성분 DB의 성분 함량을 주 근거로 쓴다(아래 "다차원 맛 검증 모듈"과 "한국어 데이터 후보").
+
+### 풀려는 문제
+
+- **LLM 단독 레시피 생성은 맛을 검증하지 못한다.** 그럴듯한 문장으로 레시피를 쓰지만, 재료끼리 화학적·미식적으로 어울리는지, 5미 균형이 맞는지 정량 확인 없이 출력한다.
+- **기존 그래프·LLM 결합 사례는 단방향 추천에 머문다.** 어울리는 재료를 한 번 뽑아 프롬프트에 넣는 수준이 대부분이고, 생성된 레시피를 외부 모듈로 채점해 반복 수정하거나 학습 보상으로 쓰는 닫힌 루프는 드물다.
+- **한식·한국어 공백이 크다.** 원조 FlavorGraph는 영문 Recipe1M 중심이고, 2026년 5월 공개된 다국어 후속작 Epicure(414만 레시피)의 학습 언어 목록에도 한국어는 빠져 있다(초록은 "7개 언어"라고 쓰고 영어·중국어·러시아어·베트남어·스페인어·터키어·인도네시아어·독일어·인도영어를 나열한다). 고추장·된장·깻잎·들기름 같은 한식 재료가 제대로 반영돼 있지 않다.
+
+### 이미 나온 것 (12/03 검색 기준)
+
+| 구분 | 이미 나온 것 | 남은 틈 |
+|---|---|---|
+| 식품-화학 그래프 | FlavorGraph (2021, Recipe1M + FlavorDB, PyTorch 1.0 코드), WineGraph (2024, 음식–와인 페어링), FlavorDiffusion (2025, DDPM 기반 그래프 복원) | 영어권 레시피 중심이며 한식 재료 공출현이 빠져 있다 |
+| 최신 다국어 임베딩 | Epicure (2026년 5월, `arXiv:2605.22391`): 414만 레시피 + FlavorDB로 `epicure-cooc`(관습)·`epicure-chem`(화학)·`epicure-core`(혼합) 3종 가중치와 27개 감각·영양 방향 공개 | 학습 언어에 한국어가 없다. 사이트는 임베딩과 AI 모델(OpenRouter)로 레시피까지 만들어 주지만, 만든 레시피를 채점해 고치거나 학습 신호로 쓰는지는 확인 못 함 |
+| FlavorGraph + 레시피 생성 | `em-zhang/recipe-generator`(FlavorGraph + GPT-3, 데이터는 RecipeNLG), `pennywa/the-flavor-lab`(FlavorGraph + OpenAI API), `jamesccupps/FlavorForge`(절차적 요리 CLI + 로컬 LLM), Stanford CS224W 학생 프로젝트(FlavorGraph 링크 예측으로 재료를 하나씩 더해 레시피 구성) | 대부분 단방향 재료 추천·프롬프트 주입에 그치며, 맛 모듈 피드백으로 한국어 LLM을 파인튜닝·반복 수정하는 구조는 못 찾음 |
+
+### 어떻게 만드는가
+
+**1) 한국어 확장 그래프 구축: K-FlavorGraph (6단계)**
+
+FlavorGraph의 `M11` 메타패스(`C-H-C`, `C-H-N-H-C`, `N-H-C-H-N`)는 원래부터 화학 DB에 없는 재료(`N`)가 레시피에서 자주 같이 쓰이는 허브 재료(`H`)를 다리 삼아 화학 공간(`C`) 정보를 전달받도록 설계돼 있다. 이 구조를 그대로 활용해 한식을 접합한다.
+
+1. **한국어 레시피 수집 및 재료 정규화**: 무료 공개 데이터인 식약처 조리식품 레시피 DB(`COOKRCP01`, 1,156개, 재료가 비정형 문자열 `RCP_PARTS_DTLS`)와 농림수산식품교육문화정보원 레시피 API(537개, 재료가 재료명·용량·주재료/부재료로 이미 나뉜 6,104행)를 먼저 쓴다. 만개의레시피는 공개 데이터셋이 아니라 유료 구독 상품이다(아래 "한국어 데이터 후보"). 괄호 부가설명을 지우고, 분량·단위는 재료명에서 떼어 맛 검증 모듈용으로 따로 저장한다. 동의어·조리 상태(`다진 마늘`/`간마늘` → `마늘`)를 표준화한 뒤, 최소 등장 빈도 컷오프로 오타·잡음을 걸러 낸다.
+2. **한국어 공출현 엣지(`ingr-ingr`) 계산**: FlavorGraph와 동일한 NPMI 공식을 써서 소금·물·설탕 같은 보편 재료의 과잉 연결을 막고, 실제 궁합 쌍(`김치–돼지고기`, `삼겹살–깻잎` 등)만 양수 임계값(`τ`) 이상으로 남긴다.
+
+   $$\text{NPMI}(x, y) = \frac{\ln \left( \frac{P(x, y)}{P(x)P(y)} \right)}{-\ln P(x, y)}$$
+
+3. **기존 FlavorGraph 한↔영 매핑 및 한식 노드 분류**: 정제된 한국어 표준 재료(500~1,500개 수준, 상위 빈도 300~500개는 직접 검수)를 `nodes_191120.csv`와 매핑한다.
+   - 기존 `H`(허브)와 매핑 (`마늘→garlic`, `참기름→sesame_oil`, `간장→soy_sauce` 등): 기존 노드에 한국어 별칭으로 병합해 화학 그래프(`C`)와의 앵커로 쓴다.
+   - 기존 `N`(비허브)와 매핑: 해당 `N` 노드에 병합한다.
+   - 기존에 없는 한식 고유 재료 (`고추장`, `된장`, `쌈장`, `들기름`, `새우젓`, `멸치액젓` 등): 새 `N` 노드로 추가한다. `FlavorDB`에 화학 성분이 있는 재료(예: 들깨/깻잎, 표고버섯 등)는 `C` 엣지를 직접 붙여 `H`로 승격한다.
+4. **영문·한국어 엣지 병합**: `C–H` 엣지는 기존 그래프를 유지하고, `ingr-ingr` 엣지는 한식 전용 쌍을 추가하며 겹치는 쌍은 `w = α·w_ko + (1 − α)·w_en`으로 병합한다. 한국어 레시피 수가 Recipe1M보다 적으므로 `α`나 상위 `K` 엣지 정규화로 한식 엣지가 묻히지 않게 조정한다.
+5. **랜덤워크 경로 직접 생성 및 학습**: 병합된 그래프에서 `M11` 메타패스 가중치 비례 랜덤워크를 돌려 경로 파일(209MB 파일에 해당)을 직접 생성한다. 예: `고추장(N) → 마늘(H) → [황화합물](C) → 양파(H) → 베이컨(N)`. 이 경로로 최신 PyTorch 기반 Skip-Gram/Metapath2Vec을 새로 학습해 300차원 `K-FlavorGraph` 임베딩을 얻는다(노드 1만 개 안팎 규모라 수십 분~1시간대 학습 가능).
+6. **임베딩 검증**: 한국어 레시피 10~20%를 테스트셋(Hold-out)으로 빼 두고, 재료 하나를 가렸을 때 맞히는 Masked Ingredient Prediction(`Hit@10`, `MRR`)으로 성능을 확인한다.
+
+**2) 다차원 맛 검증 모듈**
+
+- **향미 궁합**: `K-FlavorGraph` 임베딩의 주재료 간 유사도와 공유 화합물로 계산한다. `FlavorDB`의 향미 프로파일(`sweet`, `bitter`, `nutty`, `citrus`, `pungent` 등)은 향 설명으로만 쓴다. (필요하면 `Kaikaku/epicure-cooc`·`epicure-chem`을 관습 vs 화학 비교 보조 축으로 함께 쓴다.)
+- **맛 균형(5미 근사)**: 분자 라벨이 아니라 재료의 성분 함량 × 레시피 분량으로 계산한다. 처음 계획한 `FartDB` 조인은 12/03 확인에서 아래 문제가 드러났다.
+  - 라벨이 sweet·bitter·sour·umami·undefined 다섯 가지이고 짠맛은 아예 뺐다(짠맛·무미는 undefined에 섞임).
+  - 15,025개 중 `FlavorDB`에서 온 10,372개는 단맛 8,665 / 쓴맛 71 / 신맛 35 / 감칠맛 0 / undefined 1,601이다. `FlavorDB` 분자에 조인하면 거의 다 단맛이 되고 감칠맛은 나오지 않는다. 장류·젓갈이 중심인 한식에는 치명적이다.
+  - 2026년 11월 npj Science of Food에 실린 반론은 pKa만 보고 신맛을 붙인 산 1,513개, 중복·모순 라벨, `FlavorDB`에서 온 데이터의 냄새·맛 구분 없음을 지적했다.
+  - 재료-화합물 엣지에는 농도가 없어, 화합물이 있느냐 없느냐로는 양의 균형을 잴 수 없다.
+
+5미별 근거는 다음과 같다(데이터는 아래 "한국어 데이터 후보").
+
+| 맛 | 근거 | 믿을 만한 정도 |
+|---|---|---|
+| 짠맛 | 재료의 나트륨·식염상당량 × 분량. `COOKRCP01`에는 1인분 나트륨(`INFO_NA`)도 있다 | 높음 |
+| 단맛 | 재료의 당류 × 분량 | 높음 |
+| 감칠맛 | 재료의 글루탐산 × 분량. 국가표준식품성분 DB·식품영양성분 DB에 아미노산별 값이 있다 | 낮음. 단백질에 묶인 것까지 센 총량이라 맛을 내는 유리 글루탐산과 다르고, 값이 빠진 식품도 있다 |
+| 신맛 | 식초·레몬·매실청 같은 산미 재료 사전, `FartDB` sour 분자 유무 | 낮음 |
+| 쓴맛 | `FartDB` bitter 분자 유무 | 낮음 |
+
+- 레시피가 들어오면 ① 주재료 간 향미 궁합 ② 맛 균형(5미 근사) ③ 한식 관습 대비 화학적 새로움(퓨전 지수) ④ 재료 과다·중복 페널티를 계산하고, *"산미 부족"*, *"재료 A–B 향미 충돌"* 같은 구조화 피드백을 반환한다. 발표에서는 맛 균형이 성분 기반 근사라는 점을 밝힌다.
+
+**3) 한국어 소형 LLM 연결 및 파인튜닝 (Colab · Unsloth QLoRA)**
+
+- **베이스 모델 후보**: `EXAONE 3.5`(2.4B·7.8B) 또는 `EXAONE 4.0`(1.2B. 4.0은 1.2B와 32B 두 가지뿐이다)은 자연스러운 한국어가 강점이다. 라이선스는 둘 다 비상업용이고, 4.0 라이선스는 교육 목적 사용을 명시적으로 허용한다. `Qwen3`(1.7B~8B)는 JSON 구조화 출력·Tool Calling 안정성이 강점이다.
+- **학습 방식 (택 1 또는 결합)**
+  - **맛 모듈 기반 DPO / Rejection Sampling**: 같은 재료 조건에서 레시피 후보를 여러 개 뽑고 맛 검증 모듈로 채점해 `높은 점수(chosen)`와 `낮은 점수(rejected)` 쌍 수천 개를 자동 구축한 뒤 4-bit QLoRA SFT + DPO로 파인튜닝한다.
+  - **모듈 피드백 수정(Tool-Use) SFT**: `초안 생성 → 맛 모듈 채점/지적 → 레시피 수정` 멀티턴 로그로 파인튜닝한다.
+- 추론 시에도 `레시피 생성 ↔ 맛 검증 모듈 ↔ 수정` 닫힌 루프로 돌린다.
+
+### 한국어 데이터 후보 (12/03 확인)
+
+만개의레시피 말고 쓸 수 있는 공개 데이터를 찾았다. 레시피 수는 공식 샘플 API가 돌려주는 전체 건수로 셌다.
+
+| 레시피 데이터 | 규모 | 형식·내용 | 이용 조건 |
+|---|---|---|---|
+| 식약처 조리식품의 레시피 DB(`COOKRCP01`) | 레시피 1,156개 | 재료가 한 문자열. 1인분 열량·나트륨 등 영양 칸이 있다 | 무료, 이용허락범위 제한 없음 |
+| 농림수산식품교육문화정보원 레시피 기본·재료·과정정보 | 레시피 537개, 재료 6,104행, 과정 3,022행 | 재료명·용량·주재료/부재료가 나뉘어 있다 | 무료 오픈 API. 이용허락범위 칸이 비어 있어 확인 필요 |
+| 농촌진흥청 전통향토음식(농식품올바로) | 음식 3,248개 | 지역별 조리법·식재료. 공공데이터포털 파일은 이미지(JPG)다 | 사이트는 공공누리 제4유형(출처표시·상업적 이용금지·변경금지). 농사로 향토 음식 API는 제한 없음 표기(수록 범위 확인 필요) |
+| 한식진흥원 아카이브 레시피·재료정보 | 재료 2,033행 | 연변 조선족·북한 전통음식 위주 | 재료 CSV는 제한 없음, 레시피 XLSX는 제4유형 |
+| 한식진흥원 한식 정밀레시피(밥류) | 30개 | HWPX 문서 | 공공누리 제1유형(출처표시) |
+| 농림수산식품교육문화정보원 고수요리법 | 705행 | 재료와 조리법이 자유 텍스트로 섞여 있다 | 이용허락범위 제한 없음 |
+| AI Hub 관광 음식메뉴판 데이터 | 100,113건 | 레시피가 아니라 메뉴별 주재료 목록, 맵기 정도(1~3), 알레르기 정보 | AI Hub 신청(내국인만) |
+| 만개의레시피(농식품 빅데이터 거래소) | 전체 레시피 | 31개 칸 | 유료 월 구독. 라이선스는 CC BY-NC-ND로 표기, 무료는 샘플 CSV뿐 |
+
+| 성분 데이터(맛 균형용) | 내용 | 이용 조건 |
+|---|---|---|
+| 농촌진흥청 국가표준식품성분 DB 10.4 | 식품 3,366점, 성분 130종(당류, 아미노산별 값, 나트륨, 식염상당량 등) | 엑셀은 공공누리 제1유형(출처표시). 공공데이터포털 API 표기는 제4유형 |
+| 식약처 식품영양성분 DB(K-FIND) | 원재료·가공식품·음식. 통합 DB는 당류·나트륨 등 24개 성분 | 이용허락범위 제한 없음 |
+| 한국식품산업클러스터진흥원 식품 영양정보 | 식품 3,000건. 총당류·나트륨·식염·아미노산(필수·비필수·총) | 이용허락범위 제한 없음 |
+
+- 무료 레시피는 `COOKRCP01`과 농림수산식품교육문화정보원 데이터를 합쳐도 약 1,700개다. 전통향토음식 3,248개를 더하면 늘지만 변경금지 조건이 붙는다.
+- AI Hub의 음식 데이터는 대부분 이미지에 영양정보·주재료를 붙인 것이라 레시피(재료 전체와 분량)로 쓰기는 어렵다. 메뉴판 데이터의 맵기 정도는 5미에 없는 축이라 매운맛 평가에 쓸 수 있다.
+- Hugging Face에서도 라이선스가 분명한 한국어 레시피 데이터셋은 찾지 못했다(12/03 검색 기준).
+
+### 범위 (12/15까지)
+
+| 구분 | 할 것 |
+|---|---|
+| 3인 팀 기준 | ① 한식 레시피 수집·정규화 + `K-FlavorGraph` 확장 및 임베딩 학습 / ② 성분 DB·`FartDB` 기반 다차원 맛 검증 모듈 / ③ 한국어 소형 LLM QLoRA(SFT/DPO) 파인튜닝 + 생성↔검증 루프 및 평가 |
+| 개인 진행 기준 | 둘 다 밑바닥부터 학습하면 빠듯하므로, **(`K-FlavorGraph` 직접 학습 + 맛 검증 모듈 + 기존 LLM 루프)** 또는 **(기존 `FlavorGraph`/`Epicure` + 성분 DB 기반 맛 모듈 + 한국어 LLM 파인튜닝)** 중 하나를 메인 학습 축으로 선택한다 |
+| 하지 않음 | 하드웨어 센서(전자혀·당도/염도계 등) 연동, 7B급 풀 파인튜닝, 분량별 열반응 물리 시뮬레이션 |
+
+### 평가
+
+- **임베딩 평가 (Hold-out 레시피 10~20%)**: Masked Ingredient Prediction (`Hit@10`, `MRR`)으로 `기존 영문 FlavorGraph` vs `한식 공출현(NPMI)만` vs `K-FlavorGraph(한식+화학 M11)` 비교.
+- **레시피 생성 평가**: `Base 모델` vs `일반 레시피 SFT` vs `맛 모듈 피드백 파인튜닝` vs `파인튜닝 + 추론 시 모듈 루프`를 맛 모듈 점수, 맛 균형(5미 근사), 재료 제약 준수율, 만능 재료 편중도로 비교.
+- **정성·실물 검증**: 한식 고유 재료(`고추장`·`들기름`·`깻잎`)의 최근접 이웃과 의외의 퓨전 조합 확인. 여유가 있으면 LLM 단독 레시피와 모듈 검증 레시피 1~2개를 직접 조리해 블라인드 시식 결과를 발표에 넣는다.
+
+### 일정 예
+
+12/3 기획 → 12/6까지 `COOKRCP01`·농림수산식품교육문화정보원 레시피 수집, 재료 정규화, 한↔영 매핑(위험 항목의 "초반 2~3일") → 12/8까지 `K-FlavorGraph` 학습과 임베딩 평가, 성분 DB 기반 맛 검증 모듈 v1 → 12/10까지 맛 모듈 기반 학습 데이터(SFT/DPO) 생성 및 `EXAONE`/`Qwen3` QLoRA 1차 파인튜닝 → 12/12까지 실패 분석(점수 해킹·한식 누락) 후 2차 파인튜닝 및 비교 평가 → 12/14까지 데모·시식(선택)·발표 자료 → 12/15 발표
+
+### 위험과 한계
+
+- **한식 고유 재료 매핑 공백**: `고추장`, `된장`, `젓갈` 등은 영문 화학 DB에 없어 `N` 노드로만 들어가므로, 한국어 레시피 공출현의 질과 한↔영 허브 매핑 정확도가 임베딩 품질을 좌우한다.
+- **점수 해킹(Reward Hacking)**: 페어링 점수만 높이면 모델이 마늘·양파·소금·간장처럼 어디나 어울리는 만능 재료만 쏟아내는 꼼수를 쓴다. 맛 균형·주재료 다양성·조리 실현성 페널티를 함께 설계해야 한다.
+- **비정형 재료 정제 공수**: `RCP_PARTS_DTLS` 문자열은 표기 편차가 커 초반 2~3일 안에 정규화 파이프라인을 끝내야 뒤 일정이 안 밀린다. 농림수산식품교육문화정보원 데이터는 재료가 이미 나뉘어 있어 부담이 작다.
+- **무료 한국어 레시피가 적다.** 무료로 쓸 수 있는 건 `COOKRCP01` 1,156개와 농림수산식품교육문화정보원 537개 정도다. Recipe1M(100만 개)에 비하면 공출현(NPMI) 통계가 얇아, 한식 엣지가 영문 엣지에 묻히거나 우연한 쌍이 남기 쉽다. 만개의레시피는 유료 구독 상품이다.
+- **데이터마다 이용 조건이 다르다.** 전통향토음식(농식품올바로)과 한식진흥원 아카이브 레시피는 공공누리 제4유형(출처표시·상업적 이용금지·변경금지)이다. 변경금지 자료로 만든 그래프를 공개 배포하려면 조건부터 확인한다.
+- **원본 코드 노후화**: `lamypark/FlavorGraph`는 PyTorch 1.0 시절 코드라 그대로 실행하기 어렵다. CSV 데이터와 메타패스 로직만 가져와 최신 PyTorch로 새로 짜는 편이 안전하다.
+- **분자 점수 ≠ 실제 맛**: 소프트웨어 계산 모듈은 향미 화합물 공유와 기본 맛 균형만 볼 뿐, 불 조절·식감·열반응(마이야르 등)은 계산하지 못한다.
+
+### 참고 (12/03 확인)
+
+- FlavorGraph 원조 및 파일: [lamypark/FlavorGraph](https://github.com/lamypark/FlavorGraph) (`nodes_191120.csv`, `edges_191120.csv`, [사전 생성 pairing paths 209MB](https://drive.google.com/file/d/1MgkxIjKUVj8yfEvB1Zh7-QP0L9iKJbEl/view?usp=sharing))
+- 후속 연구: [Epicure](https://arxiv.org/abs/2605.22391) (2026, [소개](https://epicure.kaikaku.ai/), 가중치 [epicure-core](https://huggingface.co/Kaikaku/epicure-core)·[epicure-chem](https://huggingface.co/Kaikaku/epicure-chem)·[epicure-cooc](https://huggingface.co/Kaikaku/epicure-cooc)·[데이터](https://huggingface.co/datasets/Kaikaku/epicure-corpus-resources)), [FlavorDiffusion](https://github.com/Giventicket/FlavorDiffusion) (2025), [WineGraph](https://arxiv.org/abs/2407.00107) (2024)
+- 활용 프로젝트: [em-zhang/recipe-generator](https://github.com/em-zhang/recipe-generator), [pennywa/the-flavor-lab](https://github.com/pennywa/the-flavor-lab), [jamesccupps/FlavorForge](https://github.com/jamesccupps/FlavorForge), [Stanford CS224W 프로젝트](https://medium.com/stanford-cs224w/whats-cooking-using-gnns-to-redefine-culinary-boundaries-1184319653c3)
+- 맛·향미·레시피 데이터: FlavorDB 파싱(제3자 수집본: [wannasleepforlong/flavordb](https://github.com/wannasleepforlong/flavordb), [tarek-kerbedj/flavor_db2.0](https://github.com/tarek-kerbedj/flavor_db2.0)), [FartDB](https://huggingface.co/datasets/FartLabs/FartDB) ([코드](https://github.com/fart-lab/fart), [FART 논문](https://www.nature.com/articles/s41538-025-00474-z), [반론](https://www.nature.com/articles/s41538-026-00906-4)), 식약처 조리식품 레시피 DB `COOKRCP01` ([식품안전나라](https://www.foodsafetykorea.go.kr/api/openApiInfo.do?menu_grp=MENU_GRP31&menu_no=661&svc_no=COOKRCP01), [공공데이터포털](https://www.data.go.kr/data/15060073/openapi.do))
+- 한국어 레시피 데이터: [농림수산식품교육문화정보원 레시피](https://data.mafra.go.kr/opendata/data/indexOpenDataDetail.do?data_id=20150827000000000464), [전통향토음식](https://www.nics.go.kr/food/kfi/tfSrch08/list), [한식진흥원 아카이브 레시피](https://www.data.go.kr/data/15136607/fileData.do)·[재료정보](https://www.data.go.kr/data/15136610/fileData.do), [한식 정밀레시피(밥류)](https://www.data.go.kr/data/15142529/fileData.do), [고수요리법](https://www.data.go.kr/data/15050910/fileData.do), [AI Hub 관광 음식메뉴판](https://aihub.or.kr/aihubdata/data/view.do?dataSetSn=71553), [만개의레시피(농식품 빅데이터 거래소)](https://data.edmgr.kr/dataView.do?id=kadx-co-kr_prd_0000000000410)
+- 성분 DB: [국가표준식품성분 DB](https://www.nics.go.kr/food/kfi/fct/fctIntro/list?menuId=PS03562), [식품영양성분 DB(K-FIND)](https://various.foodsafetykorea.go.kr/nutrient/), [한국식품산업클러스터진흥원 식품 영양정보](https://www.data.go.kr/data/15173796/fileData.do)
+- 한국어 sLLM 파인튜닝: [Unsloth](https://unsloth.ai) QLoRA (`EXAONE 3.5`·`EXAONE 4.0`, `Qwen3`), [EXAONE 3.5](https://github.com/LG-AI-EXAONE/EXAONE-3.5), [EXAONE 4.0](https://github.com/LG-AI-EXAONE/EXAONE-4.0)
+
+## 후보 비교 (12/03)
+
+후보 2 안의 "후보 1과 비교" 표는 12/01 기준이다.
+
+| | 후보 1. 머더 미스터리 메이커 | 후보 2. ES 미세조정 | 후보 3. 논문-코드 연결 리더 | 후보 4. 맛 검증 모듈 레시피 LLM |
+|---|---|---|---|---|
+| 지금 상태 | 엔진 대부분이 만들어져 있다(프로젝트 기간 전 작업) | 새로 시작한다 | 아이디어만 가져와 새로 시작한다 | 새로 시작한다 |
+| 강점 | 완성도가 높고, 한국어 생성·LLM 판정이라 NLP 주제가 분명하다 | 과정이 기간 안에 온전히 남고, 연구 질문이 분명하다 | 실용성과 데모를 설명하기 쉽고, 문단-코드 연결·파라미터 추출을 숫자로 평가할 수 있다. 3명이 나누기 쉽다 | 한식 공백을 메우는 데이터·임베딩 기여와 외부 모듈 피드백 파인튜닝이 뚜렷하고, 정량 비교·시연·시식까지 임팩트가 크다. 3명 분업이 깔끔하다 |
+| 위험 | 범위를 줄여야 하고, 기간 전 작업을 인정하는지 확인해야 한다 | 계산 자원이 빠듯하고, 결과가 안 나올 수 있다 | 실행 범위를 좁혀야 하고, 리더 기능은 기존 서비스와 겹친다. 출발점(PaperLens)을 밝혀야 한다 | 무료 한국어 레시피가 적고(공개 API 두 곳을 합쳐 약 1,700개), 분자 라벨만으로는 짠맛·감칠맛을 잴 수 없어 성분 DB로 근사해야 한다. 재료 정규화·한식 매핑 공수와 점수 해킹 위험이 있고, 개인으로 임베딩+LLM 학습을 둘 다 하기엔 12일이 빠듯하다 |
