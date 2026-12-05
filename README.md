@@ -26,7 +26,7 @@ ERICA_X_MODULABS_CV_NLP
     │   ├── 4 영화리뷰 텍스트 감성분석하기[프로젝트].ipynb
     │   └── README.md
     └── 06_FinalProject_AIProblemSolving
-        ├── FIVE_TASTE_PLAN.md
-        ├── IDEAS.md
+        ├── 01_idea_plan
+        ├── 02_implementation
         └── README.md
 ```
