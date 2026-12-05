@@ -11,7 +11,7 @@
 |---|:---:|---|---|---|
 | [NLP/01_Tokenizer_SentencePiece](NLP/01_Tokenizer_SentencePiece) | 2 (10/29) | 텍스트데이터 다루기 — SentencePiece 토크나이저 | `2 멋진 단어사전 만들기 [프로젝트].ipynb` | SentencePiece + BiLSTM 84.69%, MeCab 형태소 86.02% |
 | [NLP/02_SentimentAnalysis_RNN](NLP/02_SentimentAnalysis_RNN) | 3 (11/3) | 영화리뷰 텍스트 감성분석하기 — RNN · 1-D CNN · Word2Vec | `4 영화리뷰 텍스트 감성분석하기[프로젝트].ipynb` | LSTM 82.59%, 1-D CNN + 한국어 Word2Vec 85.07% |
-| [NLP/06_FinalProject_AIProblemSolving](NLP/06_FinalProject_AIProblemSolving) | 12–15 (12/3–12/15) | 최종 프로젝트 (프로젝트 2) — AI 기반 문제 해결 | — | 진행 중 |
+| [NLP/06_FinalProject_AIProblemSolving](NLP/06_FinalProject_AIProblemSolving) | 12–15 (12/3–12/15) | 최종 프로젝트 (프로젝트 2) — 5미 근사로 기존 레시피를 내 입맛에 맞게 바꾸는 앱 | — | 진행 중 |
 
 ## 디렉토리 구조
 
@@ -26,6 +26,7 @@ ERICA_X_MODULABS_CV_NLP
     │   ├── 4 영화리뷰 텍스트 감성분석하기[프로젝트].ipynb
     │   └── README.md
     └── 06_FinalProject_AIProblemSolving
+        ├── FIVE_TASTE_PLAN.md
         ├── IDEAS.md
         └── README.md
 ```

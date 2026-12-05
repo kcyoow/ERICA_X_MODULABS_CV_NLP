@@ -1,5 +1,7 @@
 # 프로젝트 개요서 (Project Overview) — K-FlavorGraph
 
+> **이전 방향 문서 (12/3 오전, 지금은 쓰지 않음)**: 최종 주제는 12/6에 [FIVE_TASTE_PLAN.md](FIVE_TASTE_PLAN.md)(학습 없이 5미 근사로 기존 레시피를 입맛에 맞게 바꾸는 앱, 2인 팀)로 정했다. 이 문서는 방향을 바꾼 과정의 기록으로만 남긴다. 12/3 오후 검토에서 고친 내용도 반영하지 않았으니 인용하지 않는다.
+
 > 후보 4 **「맛 검증 모듈 기반 한국어 레시피 LLM (K-FlavorGraph)」** 전용 프로젝트 개요서다. 상세 구현 설계와 논문 참고문헌은 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)에 정리되어 있다.
 
 ---
