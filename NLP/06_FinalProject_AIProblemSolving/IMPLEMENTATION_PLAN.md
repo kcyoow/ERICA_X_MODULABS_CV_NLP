@@ -1,6 +1,8 @@
 # K-FlavorGraph 구현 설계서 — 맛 검증 모듈 기반 한국어 레시피 LLM
 
 > [IDEAS.md](IDEAS.md)의 **후보 4**를 12일 일정(12/3–12/15) 안에 실제 구현·검증하기 위한 상세 설계 문서다. 핵심 설계 결정마다 근거 논문과 데이터·라이브러리 검증 사실을 함께 정리해 기술적 타당성과 구현 확신도를 높였다. 프로젝트 평가 기준(총 40점, 문제 해결 과정 및 고민 15점)은 [README.md](README.md)를 따른다.
+>
+> **12/3 잠정 결정 — 궁합 임베딩은 `Epicure` 기본**: 향미 궁합은 공개된 `Epicure` 임베딩(CC BY 4.0)을 기본으로 쓰고, 한국 공공 레시피로 만든 NPMI를 비교 기준선으로 둔다. `K-FlavorGraph` 직접 학습은 12/8 평가 1에서 Epicure가 한식 레시피에 맞지 않을 때만 한다. 이 결정은 평가 1 결과를 보고 다시 정하며, 학습 경로(모듈 2의 1–4절)는 지우지 않고 조건부로 남겨 둔다.
 
 ---
 
@@ -8,15 +10,15 @@
 
 ### 1.1 핵심 목표
 
-한국어 공공 레시피 데이터와 영문 향미 화학 그래프(`FlavorGraph`)를 접합해 **한국어 확장 맛 임베딩**(K-FlavorGraph)과 **다차원 맛·논리 검증 모듈**을 구축한다. 이 결정론적 검증 모듈을 두 곳에 동시에 활용한다.
+한국어 공공 레시피 데이터와 공개 향미 임베딩(기본 `Epicure`, 조건부로 `FlavorGraph`를 한국어로 확장한 `K-FlavorGraph`)으로 **향미 궁합 점수**를 만들고, 성분 DB 기반 **다차원 맛·논리 검증 모듈**을 구축한다. 이 결정론적 검증 모듈을 두 곳에 동시에 활용한다.
 
 1. **학습 신호(Training Signal)**: 한국어 소형 LLM(`Qwen3` / `EXAONE`)이 생성한 후보 레시피를 자동 채점해 온폴리시 선호 쌍(`chosen` / `rejected`)을 만들고, 4-bit QLoRA 기반 **SFT + DPO**(+NLL 보조 항)로 파인튜닝한다.
 2. **추론 시 닫힌 루프(Closed-Loop Critique)**: 생성된 레시피를 검증 모듈이 정량 채점하고 구조화 비평을 돌려주면, 모델이 레시피를 수정하는 `생성 → 검증 → 수정` 루프를 실행한다.
 
 ```mermaid
 flowchart LR
-    A["한국어 공공 레시피 + FlavorGraph 원본"] --> B["모듈 1: 정규화 · 계량 환산 · 한영 매핑"]
-    B --> C["모듈 2: K-FlavorGraph M11 학습 (300d)"]
+    A["한국어 공공 레시피 + Epicure · FlavorGraph"] --> B["모듈 1: 정규화 · 계량 환산 · 한영 매핑"]
+    B --> C["모듈 2: 궁합 임베딩 (Epicure 기본 + 한국어 NPMI, K-FlavorGraph는 조건부)"]
     B --> D["국가표준식품성분 DB 10.4 + 사전"]
     C --> E["모듈 3: 다차원 맛 · 논리 검증기"]
     D --> E
@@ -32,8 +34,8 @@ flowchart LR
 
 | 설계 결정 | 근거 논문 (학회/저널) | 핵심 발견 및 시사점 | 본 프로젝트 구현 반영 |
 |---|---|---|---|
-| **1) 공출현과 화학 유사도의 분리** | Ahn et al. (2011, *Scientific Reports*), Epicure (Radzikowski & Chen, 2026) | 북미·서유럽 레시피는 향미 화합물을 많이 공유하는 재료 쌍을 쓰는 경향(Positive Pairing)이 있고, **동아시아 레시피는 반대로 공유가 적은 쌍을 쓰는 경향**(Negative Pairing)이 있다. 이 분석의 동아시아 데이터에는 한국 레시피 사이트(menupan.com)가 들어 있다. 다만 이 경향은 자주 쓰는 소수 재료(소고기·생강·돼지고기·고추·닭고기·양파 등)가 만든 것이라, 동아시아는 5개 재료만 빼도 유의성이 사라진다. Epicure는 공출현(`cooc`)과 화학(`chem`)을 별도 모델로 분리해 27개 감각·영양 방향을 검증했다. | "공유 화합물 많음 = 무조건 좋음"으로 채점하지 않는다. 위 경향은 채점 규칙이 아니라 **한식 공출현**(`cooc`)과 **화학 유사도**(`chem`)를 따로 계산하는 근거로만 쓰고, 두 값의 차이로 관습 궁합과 퓨전 새로움을 구분한다. |
-| **2) 허브 매개 이종 그래프 임베딩 (`M11`)** | FlavorGraph (Park et al., 2021, *Scientific Reports*), Metapath2Vec (Dong et al., KDD 2017), FlavorDB (Garg et al., *NAR* 2018) | 화학 DB에 없는 비허브 재료(`N`)도 공출현하는 허브 재료(`H`, 416개)를 다리 삼아 화합물(`C`, 향미 1,561개 + 약물 84개) 정보를 전달받는 `M11` 메타패스(`CHC+CHNHC+NHCHN`)와 CACTVS 881차원 지문 예측(CSP)이 유효하다. 원본 구현의 메타패스 워크는 이웃을 균일하게 고른다(NPMI는 엣지를 고르는 기준으로만 쓰인다). | `고추장`·`된장`·`깻잎` 등 한식 고유 `N` 노드를 한국어 레시피 NPMI 엣지와 `H` 앵커(`마늘`·`생강`·`대두`·`쌀`·`멸치`·`참깨`·`다시마`)로 연결해 PyTorch 2.x에서 재학습한다. 원본과 같은 균일 워크와 NPMI 가중 워크(Epicure-Cooc 방식)를 둘 다 돌려 비교한다. |
+| **1) 공출현과 화학 유사도의 분리** | Ahn et al. (2011, *Scientific Reports*), Epicure (Radzikowski & Chen, 2026) | 북미·서유럽 레시피는 향미 화합물을 많이 공유하는 재료 쌍을 쓰는 경향(Positive Pairing)이 있고, **동아시아 레시피는 반대로 공유가 적은 쌍을 쓰는 경향**(Negative Pairing)이 있다. 이 분석의 동아시아 데이터에는 한국 레시피 사이트(menupan.com)가 들어 있다. 다만 이 경향은 자주 쓰는 소수 재료(소고기·생강·돼지고기·고추·닭고기·양파 등)가 만든 것이라, 동아시아는 5개 재료만 빼도 유의성이 사라진다. Epicure는 공출현(`cooc`)과 화학(`chem`)을 별도 모델로 분리해 27개 감각·영양 방향을 검증했다. | "공유 화합물 많음 = 무조건 좋음"으로 채점하지 않는다. 위 경향은 채점 규칙이 아니라 **한식 공출현**(`cooc`)과 **화학 유사도**(`chem`)를 따로 계산하는 근거로만 쓰고, 두 값의 차이로 관습 궁합과 퓨전 새로움을 구분한다. 기본 구현은 `Epicure-Chem`(화학)과 한국어 NPMI·`Epicure-Cooc`(관습)을 쓴다. |
+| **2) 허브 매개 이종 그래프 임베딩 (`M11`)** | FlavorGraph (Park et al., 2021, *Scientific Reports*), Metapath2Vec (Dong et al., KDD 2017), FlavorDB (Garg et al., *NAR* 2018) | 화학 DB에 없는 비허브 재료(`N`)도 공출현하는 허브 재료(`H`, 416개)를 다리 삼아 화합물(`C`, 향미 1,561개 + 약물 84개) 정보를 전달받는 `M11` 메타패스(`CHC+CHNHC+NHCHN`)와 CACTVS 881차원 지문 예측(CSP)이 유효하다. 원본 구현의 메타패스 워크는 이웃을 균일하게 고른다(NPMI는 엣지를 고르는 기준으로만 쓰인다). | (조건부: 평가 1에서 Epicure가 한식에 맞지 않을 때) `고추장`·`된장`·`깻잎` 등 한식 고유 `N` 노드를 한국어 레시피 NPMI 엣지와 `H` 앵커(`마늘`·`생강`·`대두`·`쌀`·`멸치`·`참깨`·`다시마`)로 연결해 PyTorch 2.x에서 재학습한다. 원본과 같은 균일 워크와 NPMI 가중 워크(Epicure-Cooc 방식)를 둘 다 돌려 비교한다. |
 | **3) `FartDB` 대신 성분 DB 기반 5미·염도 계산** | FART (Zimmermann et al., *npj Science of Food* 2025) & **Matters Arising 반론** (Burns et al., *npj Science of Food* 2026)과 원저자 답변 (Zimmermann et al., 2026), Yamaguchi & Ninomiya (2000, *J. Nutr.*) | Burns et al. (2026)은 FART/FartDB의 학습·평가 데이터 누수, 데이터 정리·라벨 선택 문제를 지적하고 단순 기준선이 FART보다 낫다고 보고했다. 원저자는 같은 날 답변에서 pKa 기반 신맛 분자가 잡음원 중 하나임을 인정하면서도, 표준화를 고쳐도 성능 변화는 작다고 반박했다. 또한 FartDB는 짠맛을 제외했고 `FlavorDB` 유래 분자의 감칠맛이 0건이다. 반면 감칠맛은 **글루탐산과 5'-핵산(IMP·GMP)의 승수 시너지**로 나타난다. | 짠맛·염도(%)·단맛·지방은 **국가표준식품성분 DB 10.4** 정량 함량 × 중량(g)으로 계산한다. 감칠맛은 총 글루탐산 근사 + IMP/GMP 공존 시너지 플래그를 쓰되, 총 글루탐산 ≠ 유리 글루탐산 한계를 리포트에 명시한다. |
 | **4) 외부 결정론적 검증기 기반 닫힌 루프** | Huang et al. (ICLR 2024), **CRITIC** (Gou et al., ICLR 2024), Self-Refine (Madaan et al., NeurIPS 2023, 대조 사례) | Huang et al. (2024)은 외부 피드백 없는 LLM의 **내재적 자기 교정**(Intrinsic Self-Correction)이 추론 성능을 오히려 떨어뜨릴 수 있음을 보였다. CRITIC (2024)은 검색·코드 실행 같은 **외부 도구로 확인한 비평**을 주면 여러 과제에서 성능이 꾸준히 오른다고 보고하며 외부 피드백의 중요성을 강조했다. Self-Refine (2023)은 외부 도구 없이 자기 피드백만으로도 나아지는 과제가 있음을 보인 대조 사례다. | LLM에게 스스로 "맛있니?"라고 묻지 않고, 코드·그래프·성분 DB로 결정론적 채점 후 구체적 수치 피드백(*"염도 1.6%, 볶음 기준 초과"*)을 돌려주는 CRITIC 루프를 구성한다. |
 | **5) 재료–조리 단계 개체 추적 검증** | Neural Process Networks (Bosselut et al., ICLR 2018), ProPara (Dalvi et al., NAACL 2018), Recipe Flow Graph (Yamakata et al., LREC 2020) | 절차적 텍스트(레시피)는 재료의 생성·변환·소모 상태를 추적해야 조리 논리 오류를 잡을 수 있다. | 재료표와 조리 단계 텍스트 사이의 개체 매칭으로 **유령 재료**(미사용)·**미선언 재료**를 결정론적으로 검사한다. 모든 규칙은 공식 레시피에서 오탐률을 먼저 재고 적용하며, 저발연점 기름·향채 가열 시점 규칙은 **주의(Warning)** 등급으로만 쓴다. |
@@ -60,11 +62,11 @@ NLP/06_FinalProject_AIProblemSolving/
 │   ├── verifier_weights.yaml        # 5축 점수 가중치, 요리종류별 염도/당도 기준 구간
 │   └── train_qlora.yaml             # 베이스 모델, LoRA r/α, SFT/DPO/RPO 설정
 ├── data/
-│   ├── raw/                         # 원본 수집 파일 (Git 미추적: COOKRCP01, 농정원, 메뉴젠, FlavorGraph CSV, 성분 DB)
+│   ├── raw/                         # 원본 수집 파일 (Git 미추적: COOKRCP01, 농정원, 메뉴젠, Epicure 가중치, FlavorGraph CSV, 성분 DB)
 │   ├── dictionaries/
 │   │   ├── unit_to_gram.json        # 한국어 계량 단위 → g 환산 사전
 │   │   ├── ingredient_synonyms.json # 동의어·조리상태 정규화 사전
-│   │   ├── ko_to_fg_mapping.csv     # 한국어 표준 재료 ↔ FlavorGraph node_id/H/N 수동 검수 매핑표
+│   │   ├── ko_to_fg_mapping.csv     # 한국어 표준 재료 ↔ Epicure 어휘 / FlavorGraph node_id·H/N 수동 검수 매핑표
 │   │   ├── composed_seasonings.json # 복합 양념 원재료 분해 가중치 (Ablation용)
 │   │   ├── taste_lexicon.json       # 산미·매운맛·IMP/GMP 시너지·저발연점 기름/향채 사전
 │   │   └── stop_ingredients.json    # 만능 재료(범용 조미료) 및 유령 재료 예외 목록
@@ -72,7 +74,7 @@ NLP/06_FinalProject_AIProblemSolving/
 │       ├── recipes_normalized.jsonl # 정규화된 한국어 레시피 전체 (train / val / test 분할)
 │       ├── ingredient_master.json   # 표준 재료 마스터 DB (그래프 ID + 성분 DB 코드 통합)
 │       ├── k_flavorgraph_edges.csv  # 병합된 이종 그래프 엣지
-│       ├── k_flavorgraph_emb.pt     # 학습된 300차원 임베딩 (입력·출력 벡터, cooc / full / composed)
+│       ├── k_flavorgraph_emb.pt     # (조건부) 학습된 300차원 임베딩 (입력·출력 벡터, cooc / full / composed)
 │       ├── sft_dataset.jsonl        # Stage 1 SFT 학습 데이터
 │       └── dpo_pairs_v1.jsonl       # Stage 2 온폴리시 DPO 선호 쌍
 ├── src/
@@ -82,12 +84,13 @@ NLP/06_FinalProject_AIProblemSolving/
 │   │   ├── map_flavorgraph.py       # FlavorGraph CSV 조인, H/N 분류, 성분 DB 10.4 매칭
 │   │   └── split_dataset.py         # 요리명 유사도 기반 누수 방지 train/val/test 분할
 │   ├── graph/
-│   │   ├── build_npmi_graph.py      # 한국어 NPMI 계산, 영문 엣지 병합, 복합 양념 분해 옵션
-│   │   ├── metapath_walker.py       # M11 메타패스 워크 (원본 균일 / NPMI 가중 옵션, 원본 walkers.py 기반)
-│   │   ├── train_embeddings.py      # PyTorch 2.x Heterogeneous Skip-Gram (+ 선택적 CSP)
+│   │   ├── load_epicure.py          # Epicure 가중치 로드·최근접 이웃·유사도 (CC BY 4.0, 기본 경로)
+│   │   ├── build_npmi_graph.py      # 한국어 NPMI 계산(기준선·보정), 영문 엣지 병합, 복합 양념 분해 옵션
+│   │   ├── metapath_walker.py       # (조건부) M11 메타패스 워크 (원본 균일 / NPMI 가중 옵션, 원본 walkers.py 기반)
+│   │   ├── train_embeddings.py      # (조건부) PyTorch 2.x Heterogeneous Skip-Gram (+ 선택적 CSP)
 │   │   └── eval_embeddings.py       # Hold-out Masked Ingredient Prediction (Hit@5/10, MRR)
 │   ├── verifier/
-│   │   ├── pairing_scorer.py        # 축 1: K-FlavorGraph 궁합 + 관습 대비 화학 퓨전 지수
+│   │   ├── pairing_scorer.py        # 축 1: Epicure(기본)·K-FlavorGraph 궁합 + 관습 대비 화학 퓨전 지수
 │   │   ├── taste_balance.py         # 축 2: 성분 DB 10.4 기반 5미 근사 + 요리종류별 염도(%)
 │   │   ├── richness_spice.py        # 축 3: 지방 대비 산미/향신채 균형 + 매운맛(6번째 축)
 │   │   ├── anti_hacking.py          # 축 4: 만능 재료 편중 페널티 + 사용자 제약 Hard Check
@@ -131,6 +134,7 @@ NLP/06_FinalProject_AIProblemSolving/
       "amount_g": 200.0,
       "amount_source": "explicit_g",
       "fg_node_id": "cabbage_kimchi",
+      "epicure_name": "kimchi",
       "fct_food_code": "D000123"
     },
     {
@@ -140,6 +144,7 @@ NLP/06_FinalProject_AIProblemSolving/
       "amount_g": 11.3,
       "amount_source": "volume_converted",
       "fg_node_id": "garlic",
+      "epicure_name": "garlic",
       "fct_food_code": "D000456"
     }
   ],
@@ -169,6 +174,7 @@ NLP/06_FinalProject_AIProblemSolving/
   "synonyms": ["조선간장", "집간장", "재래간장"],
   "fg_node_id": "soy_sauce",
   "fg_node_type": "N",
+  "epicure_name": "soy_sauce",
   "composed_of_hubs": [{"fg_node_id": "soybean", "weight": 0.7}],
   "fct_food_code": "D000789",
   "nutrition_per_100g": {
@@ -245,7 +251,7 @@ LLM이 자유 산문으로 출력하면 재료 중량 파싱 실패가 누적되
 }
 ```
 
-> 총점 예시는 아래 종합 점수 공식으로 계산한 값이다: 0.30×0.86 + 0.30×0.82 + 0.15×0.88 + 0.15×1.00 + 0.10×0.90 = 0.876 → 0.88. 염도 0.92%는 국간장 9g(나트륨 8,500mg/100g 가정)과 채소의 나트륨을 합한 식염 약 1.97g을 총중량 213g으로 나눈 값이다. 예시에서 화학 정보가 있는 쌍은 레몬즙을 `lemon`(H)으로 근사했을 때의 마늘–레몬 1쌍(물을 뺀 15쌍 중)뿐이라 `fusion_pairs_covered`가 0.07이다(`lemon_juice`는 `N` 노드).
+> 총점 예시는 아래 종합 점수 공식으로 계산한 값이다: 0.30×0.86 + 0.30×0.82 + 0.15×0.88 + 0.15×1.00 + 0.10×0.90 = 0.876 → 0.88. 염도 0.92%는 국간장 9g(나트륨 8,500mg/100g 가정)과 채소의 나트륨을 합한 식염 약 1.97g을 총중량 213g으로 나눈 값이다. 예시에서 FlavorGraph 기준으로 화학 정보가 있는 쌍은 레몬즙을 `lemon`(H)으로 근사했을 때의 마늘–레몬 1쌍(물을 뺀 15쌍 중)뿐이라 `fusion_pairs_covered`가 0.07이다(`lemon_juice`는 `N` 노드).
 
 ---
 
@@ -264,6 +270,7 @@ LLM이 자유 산문으로 출력하면 재료 중량 파싱 실패가 누적되
 | **Core (필수)** | 농촌진흥청 국가표준식품성분 DB 10.4 | 식품 3,366점 × 성분 130종 | 수분·지방·당류·나트륨·아미노산(글루탐산) 수록. 결측이 있다(DB 10.3 기준 결측률 32%). 식염상당량은 130종에 없어 나트륨 × 2.54로 계산 | 엑셀 파일은 **공공누리 제1유형(출처표시)** → 출처 표기 시 자유 활용 |
 | **Core (우선 확인)** | 농촌진흥청 식단관리(메뉴젠) API | 약 3,100건 (API `totalCount` 실측 필수) | 재료마다 **국가표준식품성분 식품코드와 중량(g)이 사전 매핑**되어 있어 성분 계산 오차가 가장 작음. 재료별 알레르기 정보도 있어 축 4 알레르기 검사에 쓸 수 있음 | **공공누리 제4유형**(출처표시·상업적 이용금지·변경금지) → 수업·연구 내부 실험에 사용하되, 원문/파생물 공개 배포 전 조건 확인 및 `license_tag` 분리 필수. 음식명(`food_Name`)·조리법명(`ckry_Name`)이 필수 요청 변수라 전체 목록을 받는 방법을 먼저 확인 |
 | **확장 (여유 시)** | 국민건강영양조사 식품재료량 / 농촌진흥청 고조리서·한식요리정보 / `AI Hub` 메뉴판(100,113건) | 613건(출처 미확인)부터 수만 건 | 일반 가정·외식 한식의 실제 염도 분포 보정, 그래프 공출현 엣지 밀도 보강 | `AI Hub`는 공출현 보조 및 맵기 캘리브레이션 전용(조리법 없음). 제4유형·신청제 구분 유지 |
+| **보충 (필요 시)** | USDA FoodData Central | Foundation·SR Legacy·FNDDS | 국가표준 DB에 없는 외국 재료의 성분, 가정용 계량의 g 무게(`foodPortions`) | CC0(출처 표기 요청). 한식 장류·한국 제품은 국가표준 DB 값을 우선 |
 
 > **수집 첫날(12/4) 체크포인트**: 수집 스크립트(`fetch_public_apis.py`) 실행 직후 데이터셋별 실제 `totalCount`, 빈 레시피 제외 건수, 요리명+재료 집합 기준 중복 제거 건수를 로그에 기록한다. 이 실측 결과가 6-pager와 최종 발표의 "문제 해결 과정(15점)" 핵심 근거가 된다.
 
@@ -283,7 +290,9 @@ LLM이 자유 산문으로 출력하면 재료 중량 파싱 실패가 누적되
    - **주의할 예외 (성분 차이 보존)**: 그래프 노드에서는 `진간장`·`양조간장`·`국간장`을 모두 `간장`으로 묶을 수 있으나, **성분 DB 매핑에서는 `국간장`(나트륨 매우 높음)과 `양조간장`/`저염간장`을 분리 유지**해 염도 계산 오차를 줄인다.
 5. **빈도 컷오프 및 검증**: 전체 코퍼스 등장 빈도 `min_count ≥ 5`(데이터 규모에 따라 3~5 조정) 미만인 오타·희귀 항목을 제외하고, 파싱 성공률(행 단위)과 상위 250–300개 재료가 전체 재료 토큰에서 차지하는 비율(목표 85% 이상)을 따로 리포트한다.
 
-#### 3) FlavorGraph 한↔영 매핑 및 복합 양념 원재료 분해 (`map_flavorgraph.py`)
+#### 3) Epicure·FlavorGraph 한↔영 매핑 및 복합 양념 원재료 분해 (`map_flavorgraph.py`)
+
+**Epicure 매핑 (기본 경로)**: 상위 250–300개 한국어 재료를 Epicure의 1,790개 표준 어휘(`vocab.json`)에 먼저 매핑한다. 어휘에는 `gochujang`, `doenjang`, `ssamjang`, `kimchi`, `gochugaru`, `perilla`, `perilla_oil`, `napa_cabbage`, `soybean_sprout`, `fern`, `bellflower_root`, `korean_rice_wine`, `anchovy`, `fish_sauce`, `kombu`가 있다(12/3 확인). 깻잎 전용 항목은 없고 `perilla` 하나라 깻잎과 들깨를 구분할 수 없으며, 대추처럼 어휘에 없는 재료는 매핑 공백으로 기록한다. 간장은 `soy_sauce`·`light_soy_sauce`·`dark_soy_sauce` 등으로 나뉘어 국간장·진간장과 1:1로 맞지 않는다. FlavorGraph 매핑(아래)은 기준선 비교와 조건부 `K-FlavorGraph` 학습에 쓰므로 같은 표에 함께 적는다.
 
 `lamypark/FlavorGraph`의 `input/nodes_191120.csv`(총 8,298개 노드: 재료 6,653 = `hub` 416 + `no_hub` 6,237 / 화합물 1,645 = `food` 1,561 + `drug` 84)와 한국어 표준 재료를 다음 규칙으로 접합한다.
 
@@ -296,7 +305,20 @@ LLM이 자유 산문으로 출력하면 재료 중량 파싱 실패가 누적되
 
 ---
 
-### 모듈 2. K-FlavorGraph 이종 그래프 확장 및 PyTorch 2.x 학습 (`src/graph/`)
+### 모듈 2. 궁합 임베딩: Epicure 기본 + 한국어 NPMI, K-FlavorGraph는 조건부 (`src/graph/`)
+
+#### 0) 기본 경로: 공개 Epicure 임베딩 사용 (12/3 잠정 결정, `load_epicure.py`)
+
+- **무엇을 쓰나**: `Kaikaku/epicure-cooc`(레시피 관습), `epicure-chem`(화학), `epicure-core`(혼합) 가중치를 그대로 쓴다. 각각 1,790×300 행렬 하나이고 라이선스는 CC BY 4.0이라 출처를 표기한다. 임베딩 학습이 필요 없어 12/7–12/8의 학습 시간이 빠진다.
+- **알고 쓸 점**:
+  - 학습 레시피는 영어 약 54%, 중국어 약 37%이고 한국어 레시피는 없다. 한식 재료 이름은 어휘에 있지만 그 쓰임은 영어·중국어 레시피에서 배운 것이다.
+  - 공개 파일은 행렬 하나뿐이라 IN-OUT 유사도를 쓸 수 없다. 저자는 Cooc의 이웃이 "같이 요리하는 재료"에 가깝다고 설명하지만, Core 모델 카드 예시에서는 `chicken`의 최근접이 `pork`·`beef`(바꿔 쓰는 재료)다. 축 1의 유사도 종류 확인(30쌍)을 Epicure에도 그대로 한다.
+  - 화학 허브가 523개(29%)라 FlavorGraph(416개, 6%)보다 화학 정보가 직접 닿는 재료가 많다.
+  - 논문에는 궁합 정확도를 숫자로 비교한 결과가 없다(4.1절은 재료 12개의 이웃을 FlavorGraph와 나란히 보인 정성 비교). 한식에서의 성능은 평가 1로 직접 잰다.
+- **한국어 NPMI**: 아래 1)의 방법으로 한국 공공 레시피의 NPMI를 계산해 (a) 평가 1의 기준선, (b) Epicure가 한식 쓰임을 놓칠 때의 관습 점수로 쓴다.
+- **결정 시점 (12/8)**: 평가 1에서 Epicure가 한국어 NPMI 기준선보다 낮으면, 궁합 점수를 한국어 NPMI(또는 둘의 가중 합)로 바꾸고, 시간이 있으면 아래 1)–4)의 `K-FlavorGraph` 학습으로 넘어간다.
+
+아래 1)–4)는 조건부 경로(`K-FlavorGraph` 직접 학습)다. 1)의 한국어 NPMI 계산은 기본 경로에서도 쓴다.
 
 #### 1) 한국어 NPMI 공출현 엣지 및 한·영 병합 (`build_npmi_graph.py`)
 
@@ -341,8 +363,8 @@ Ahn et al. (2011)과 Epicure (2026)의 근거에 따라, **세 가지 뷰(View)�
 #### 4) 임베딩 정량 검증 프로토콜 (`eval_embeddings.py`)
 
 - **누수 방지 Hold-out 분할**: 한국어 레시피의 15~20%를 테스트셋으로 분리하되, 동일 요리명 변형(예: `돼지고기 김치찌개`와 `목살 김치찌개`)이 train/test에 갈라지지 않도록 요리명 토큰 자카드 유사도 기반 그룹 분할을 적용한다.
-- **Masked Ingredient Prediction**: 테스트 레시피 $R = \{i_1, \dots, i_m\}$에서 재료 $i_k$ 하나를 가리고, 나머지 재료 집합 $R \setminus \{i_k\}$의 임베딩 평균(또는 역빈도 가중 평균) 벡터와 전체 후보 재료 임베딩의 코사인 유사도를 정렬해 `Hit@5`, `Hit@10`, `MRR`을 계산한다. **기준선**으로 train 빈도 순위(가장 흔한 재료 찍기)와 NPMI 직접 점수 합을 함께 보고한다. 마늘·간장·파·참기름처럼 거의 모든 레시피에 들어가는 재료 때문에 빈도 기준선도 높게 나오므로, 기준선과의 차이로 판단한다. 원본 영문 그래프에 없는 재료가 정답인 문항은 따로 집계한다.
-- **4종 + 보조 Ablation 비교**: ① 원본 영문 `FlavorGraph` ② 한식 `NPMI(K-FG-Cooc)`만 ③ `K-FlavorGraph`(단순 `N`) ④ `K-FlavorGraph`(`composed-of` 분해 엣지 추가, 여유 시) (+ ⑤ `Epicure-core`/`cooc` 영문 매핑 보조 비교). ③은 균일 워크와 NPMI 가중 워크를 함께 비교한다.
+- **Masked Ingredient Prediction**: 테스트 레시피 $R = \{i_1, \dots, i_m\}$에서 재료 $i_k$ 하나를 가리고, 나머지 재료 집합 $R \setminus \{i_k\}$의 임베딩 평균(또는 역빈도 가중 평균) 벡터와 전체 후보 재료 임베딩의 코사인 유사도를 정렬해 `Hit@5`, `Hit@10`, `MRR`을 계산한다. **기준선**으로 train 빈도 순위(가장 흔한 재료 찍기)와 NPMI 직접 점수 합을 함께 보고한다. 마늘·간장·파·참기름처럼 거의 모든 레시피에 들어가는 재료 때문에 빈도 기준선도 높게 나오므로, 기준선과의 차이로 판단한다. 원본 영문 그래프나 Epicure 어휘에 없는 재료가 정답인 문항은 따로 집계한다.
+- **비교 대상**: ① `Epicure-Cooc`·`Core`·`Chem`(기본 경로) ② 한식 `NPMI`만(기준선) ③ 원본 영문 `FlavorGraph` ④ `K-FlavorGraph`(조건부, 단순 `N`, 균일 워크 vs NPMI 가중 워크) ⑤ `K-FlavorGraph`(`composed-of` 분해 엣지 추가, 여유 시). 이 비교로 12/8에 축 1의 임베딩을 확정한다.
 
 ---
 
@@ -355,11 +377,11 @@ Ahn et al. (2011)과 Epicure (2026)의 근거에 따라, **세 가지 뷰(View)�
 - **맛 중립 재료 제외**: `물`, `소금`, `설탕`, `식용유`, `후추` 등 맛 중립 재료(`stop_ingredients.json`의 `neutral`)를 뺀 재료 집합 $I_{\text{core}}$에서만 쌍별 궁합을 계산한다. `마늘`·`간장`·`대파`처럼 어디에나 들어가는 양념(`universal`)은 궁합 계산에 남기고, 편중은 축 4에서 따로 감점한다.
 - **궁합 점수**:
   $$S_{\text{pair}} = 0.7 \cdot \text{mean}_{i < j \in I_{\text{core}}} \hat{s}(i, j) + 0.3 \cdot \min_{i < j \in I_{\text{core}}} \hat{s}(i, j)$$
-  여기서 $\hat{s}(i, j)$는 아래에서 고른 유사도(`K-FG-Full` 기반)를 train 레시피 재료 쌍 분포의 백분위로 바꾼 값(0–1)이다. 최솟값 항(30%)을 넣어 전체 평균이 높아도 **치명적 충돌 쌍**($\hat{s}(i, j) < \theta_{\text{clash}}$)이 있으면 점수가 깎이고 *"재료 A–B 향미 충돌"* 피드백이 생성되도록 한다.
+  여기서 $\hat{s}(i, j)$는 아래에서 고른 유사도(기본 `Epicure`, 조건부 `K-FG-Full`)를 train 레시피 재료 쌍 분포의 백분위로 바꾼 값(0–1)이다. 최솟값 항(30%)을 넣어 전체 평균이 높아도 **치명적 충돌 쌍**($\hat{s}(i, j) < \theta_{\text{clash}}$)이 있으면 점수가 깎이고 *"재료 A–B 향미 충돌"* 피드백이 생성되도록 한다.
 - **유사도 종류 확인 (12/8 이전)**: skip-gram 계열 임베딩에서 입력 벡터끼리의 코사인(IN-IN)은 바꿔 쓸 수 있는 재료(대체재)에 가깝고, 입력과 출력 벡터 사이의 유사도(IN-OUT)는 함께 쓰이는 재료(보완재)에 가깝다는 보고가 있다(DESM; Dual Embeddings, 2022). 레시피 임베딩에서는 반대 보고도 있으므로(CS224W food2vec 보고서), '함께 쓰는 쌍'과 '바꿔 쓰는 쌍'을 30개씩 골라 IN-IN·IN-OUT·NPMI 중 무엇이 궁합 점수에 맞는지 먼저 확인한다. 궁합(축 1)과 대체 재료 추천은 서로 다른 유사도를 쓸 수 있다.
 - **관습 vs 화학 퓨전 지수** (Ahn et al., 2011; Epicure, 2026):
   $$\text{Fusion}(i, j) = \max\left(0,\ \hat{s}_{\text{chem}}(i, j) - \hat{s}_{\text{cooc}}(i, j)\right)$$
-  두 재료 모두 화학 정보가 있는 쌍(허브 `H` 또는 FlavorDB 승격 노드)에서만 계산하고, 계산 가능한 쌍의 비율(`fusion_pairs_covered`)을 함께 보고한다. 전통 한식 모드에서는 `K-FG-Cooc`과 `K-FG-Full` 조화를 중시하고, 퓨전 모드에서는 `Fusion`이 적정 범위(예: 0.15~0.40)에 들어오면 가점을 준다.
+  기본 경로에서는 $\hat{s}_{\text{chem}}$에 `Epicure-Chem`, $\hat{s}_{\text{cooc}}$에 한국어 NPMI(없으면 `Epicure-Cooc`)를 쓴다. 두 재료가 모두 허브(`H`)인 쌍과 아닌 쌍을 나눠 보고하고(비허브의 화학 정보는 허브를 거친 간접 정보다), 계산 가능한 쌍의 비율(`fusion_pairs_covered`)을 함께 보고한다. 전통 한식 모드에서는 관습 점수(한국어 NPMI·`Epicure-Cooc`, 조건부로 `K-FG-Cooc`)를 중시하고, 퓨전 모드에서는 `Fusion`이 적정 범위(예: 0.15~0.40)에 들어오면 가점을 준다.
 
 #### 축 2. 성분 DB 10.4 기반 맛 균형(5미 근사) 및 실제 염도(%) (`taste_balance.py`)
 
@@ -468,7 +490,7 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 ```text
 입력: 조건(주재료, 요리종류, 제약: 저염/알레르기/기피재료)
   │
-  ├─ [선택: 대체 재료 모드] 제외 재료 x → K-FlavorGraph 유사도 상위 후보 중 알레르기 제외 필터링
+  ├─ [선택: 대체 재료 모드] 제외 재료 x → 궁합 임베딩(Epicure 기본) 유사도 상위 후보 중 알레르기 제외 필터링
   │                        → 저염 요청 시 산미·감칠맛(IMP/GMP)·향신채 보완 후보 함께 프롬프트 주입
   ▼
 [Turn 0] 파인튜닝 sLLM이 JSON 레시피 초안 y_0 생성
@@ -502,10 +524,10 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 
 > 결함 A–D는 검증기 규칙을 거꾸로 만든 것이라 통과가 거의 정해져 있다. 그래서 A–D는 구현 확인이고, 검증기가 실제 맛·염도를 반영한다는 근거는 마지막 행의 외부 대조와 평가 3에서 낸다.
 
-### 평가 1. `K-FlavorGraph` 임베딩 평가 (Hold-out 레시피 15~20%)
+### 평가 1. 궁합 임베딩 평가와 Epicure 채택 결정 (Hold-out 레시피 15~20%)
 
-- **정량**: Masked Ingredient Prediction (`Hit@5`, `Hit@10`, `MRR`)으로 비교 — ① 원본 영문 `FlavorGraph` ② 한식 `NPMI`만(`K-FG-Cooc`) ③ `K-FlavorGraph`(단순 `N`, 균일 워크 vs NPMI 가중 워크) ④ `K-FlavorGraph`(`composed-of` 분해 엣지 추가, 여유 시). 빈도 순위·NPMI 합 기준선을 함께 보고한다.
-- **정성**: 한식 핵심 재료(`고추장`, `된장`, `들기름`, `깻잎`, `김치`, `멸치액젓`)의 Top-10 최근접 이웃 및 관습(`cooc`) vs 화학(`chem`) 괴리 기반 의외의 퓨전 조합 사례 표.
+- **정량**: Masked Ingredient Prediction (`Hit@5`, `Hit@10`, `MRR`)으로 비교 — ① `Epicure-Cooc`·`Core`·`Chem` ② 한식 `NPMI`만(기준선) ③ 원본 영문 `FlavorGraph` ④ `K-FlavorGraph`(조건부, 균일 워크 vs NPMI 가중 워크) ⑤ `K-FlavorGraph`(`composed-of` 분해 엣지 추가, 여유 시). 빈도 순위 기준선을 함께 보고하고, 이 결과로 12/8에 축 1의 임베딩을 확정한다(Epicure가 한국어 NPMI보다 낮으면 궁합 점수를 한국어 NPMI로 바꾼다).
+- **정성**: 한식 핵심 재료(`고추장`, `된장`, `들기름`, `깻잎`, `김치`, `멸치액젓`)의 Top-10 최근접 이웃을 Epicure와 한국어 NPMI에서 나란히 비교하고(영어·중국어 레시피에서 배운 쓰임이 한국 레시피와 얼마나 맞는지), 관습(`cooc`) vs 화학(`chem`) 괴리 기반 의외의 퓨전 조합 사례 표를 만든다.
 
 ### 평가 2. 레시피 생성 5단계 Ablation 비교 (테스트 조건 100~150개)
 
@@ -532,17 +554,17 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 
 | 구분 | 구성 및 담당 | 12/15까지 필수 완료(Must-Have) | 여유 시 확장(Stretch) |
 |---|---|---|---|
-| **3인 팀** | **A**: 공공 데이터 수집·정규화 + `K-FlavorGraph` 학습·평가<br>**B**: 성분 DB 10.4 조인 + 다차원 맛·논리 검증 모듈 + 평가 0<br>**C**: QLoRA SFT/DPO(+NLL) + CRITIC 루프 + 평가 2 + Gradio 데모 | 모듈 1(`COOKRCP01`·농정원, 메뉴젠은 받으면 추가) + 모듈 2(`K-FlavorGraph` 단순 `N`, 균일·가중 워크) + 모듈 3 핵심(궁합, 나트륨·당·염도, 유령·미선언 규칙, 해킹 방지) + SFT·닫힌 루프 + 평가 0(공식 나트륨 대조 포함)·1·2(M0–M2)·3(30쌍) + 시연 UI. **조건부**: DPO 1회(M3·M4)와 해킹 감사(§5.2 중단 기준 통과 시) | 2차 DPO, 지방·매운맛 축, 순서 주의 규칙, 복합 양념 분해 엣지, 대체 재료·저염 보완 모드, `Epicure` 보조 비교, 실물 블라인드 시식 |
-| **개인 진행 (트랙 1 추천)** | **`K-FlavorGraph` + 맛 검증 모듈 + CRITIC 루프 집중** | 모듈 1·2·3 완성 + `Base/SFT` 소형 모델에 CRITIC 추론 루프 연결 + 평가 0·1·2(M0/M1/M2) | 경량 DPO 1회(500~1,000쌍), 대체 재료 모드 |
-| **개인 진행 (트랙 2)** | **기존 `FlavorGraph`/`Epicure` + 성분 DB 맛 모듈 + 한국어 sLLM DPO 집중** | 모듈 1(경량)·3·4 완성 + `M0~M4` 비교 | `K-FlavorGraph` 직접 학습 |
+| **3인 팀** | **A**: 공공 데이터 수집·정규화 + 궁합 임베딩(Epicure 매핑·한국어 NPMI, 조건부 `K-FlavorGraph`) + 평가 1<br>**B**: 성분 DB 10.4 조인 + 다차원 맛·논리 검증 모듈 + 평가 0<br>**C**: QLoRA SFT/DPO(+NLL) + CRITIC 루프 + 평가 2 + Gradio 데모 | 모듈 1(`COOKRCP01`·농정원, 메뉴젠은 받으면 추가) + 모듈 2(Epicure 매핑 + 한국어 NPMI, 평가 1로 채택 확인) + 모듈 3 핵심(궁합, 나트륨·당·염도, 유령·미선언 규칙, 해킹 방지) + SFT·닫힌 루프 + 평가 0(공식 나트륨 대조 포함)·1·2(M0–M2)·3(30쌍) + 시연 UI. **조건부**: DPO 1회(M3·M4)와 해킹 감사(§5.2 중단 기준 통과 시) | `K-FlavorGraph` 직접 학습(평가 1에서 Epicure가 밀릴 때), 2차 DPO, 지방·매운맛 축, 순서 주의 규칙, 복합 양념 분해 엣지, 대체 재료·저염 보완 모드, 실물 블라인드 시식 |
+| **개인 진행 (트랙 1 추천)** | **궁합 임베딩(Epicure 기본) + 맛 검증 모듈 + CRITIC 루프 집중** | 모듈 1·2·3 완성 + `Base/SFT` 소형 모델에 CRITIC 추론 루프 연결 + 평가 0·1·2(M0/M1/M2) | 경량 DPO 1회(500~1,000쌍), 대체 재료 모드, `K-FlavorGraph` 직접 학습 |
+| **개인 진행 (트랙 2)** | **`Epicure` + 성분 DB 맛 모듈 + 한국어 sLLM DPO 집중** | 모듈 1(경량)·3·4 완성 + `M0~M4` 비교 | `K-FlavorGraph` 직접 학습 |
 
 ### 5.2 날짜별 마일스톤 (12/3 – 12/15)
 
 | 일정 | 핵심 작업 | 산출물 / 완료 기준 (DoD) |
 |---|---|---|
 | **12/3 (목)** | 주제 확정, 6-pager 기획, 팀 분업, JSON 계약 확정, 공공 API 키 발급 | `IMPLEMENTATION_PLAN.md` 확정, API 실건수(`totalCount`)·라이선스 확인 로그 |
-| **12/4–12/6 (금–일)** | `COOKRCP01`·농정원·메뉴젠 수집, 재료 파싱·단위→g 환산, 상위 250~300개 한↔영 매핑 수동 검수, 성분 DB 10.4 조인 | `recipes_normalized.jsonl`, `ko_to_fg_mapping.csv`, `ingredient_master.json`, 상위 재료 토큰 커버리지 ≥ 85%, 파싱 성공률 기록, 계량 환산표 원 표 대조 |
-| **12/7–12/8 (월–화)** | `K-FlavorGraph` M11 학습(균일·가중 워크) 및 Hold-out 평가(평가 1), 유사도 종류 확인(IN-IN·IN-OUT·NPMI), 맛·논리 검증 모듈 v1 구현 + **평가 0 건전성 테스트·공식 나트륨 대조**, 베이스 모델 30건 파일럿(JSON 성공률·tok/s) | `k_flavorgraph_emb.pt`, 임베딩 비교 표(기준선 포함), 평가 0 표 기준 통과 여부, 나트륨 대조 상관·MAE |
+| **12/4–12/6 (금–일)** | `COOKRCP01`·농정원·메뉴젠 수집, 재료 파싱·단위→g 환산, 상위 250~300개 한↔영 매핑 수동 검수(Epicure 어휘·FlavorGraph 노드 함께), 성분 DB 10.4 조인 | `recipes_normalized.jsonl`, `ko_to_fg_mapping.csv`, `ingredient_master.json`, 상위 재료 토큰 커버리지 ≥ 85%, 파싱 성공률 기록, 계량 환산표 원 표 대조 |
+| **12/7–12/8 (월–화)** | Epicure 로드·한국어 NPMI 계산 및 Hold-out 평가(평가 1, `K-FlavorGraph` 학습은 결과에 따라), 유사도 종류 확인(IN-IN·IN-OUT·NPMI), 맛·논리 검증 모듈 v1 구현 + **평가 0 건전성 테스트·공식 나트륨 대조**, 베이스 모델 30건 파일럿(JSON 성공률·tok/s) | 평가 1 비교 표(기준선 포함)와 축 1 임베딩 결정, 평가 0 표 기준 통과 여부, 나트륨 대조 상관·MAE |
 | **12/9–12/10 (수–목)** | Stage 1 SFT 데이터 구축·QLoRA 학습, (조건부) SFT 모델 온폴리시 샘플링(vLLM, `K=6`) → 선호 쌍 구축 → 1차 DPO(+NLL) 학습 | SFT 어댑터, (조건부) DPO v1 어댑터·`dpo_pairs_v1.jsonl`, 1차 정량 결과 |
 | **12/11–12/12 (금–토)** | **실패·보상 해킹 분석**(물 희석·만능 재료·오류 사례 분류) → 검증기 보완 → (여유 시) 2차 DPO, 생성 비교(평가 2)와 30쌍 블라인드 비교(평가 3) | 실패 분석 로그(15점 핵심), 최종 비교 표·그래프 |
 | **12/13–12/14 (일–월)** | Gradio 시연 앱(초안 → 검증기 레이더차트/피드백 → 수정본 diff), 선택 시식, 발표 자료·README 진행 기록 정리 | 데모 실행 확인, 발표 슬라이드 완성 |
@@ -551,6 +573,7 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 > **중단 기준 (미리 정해 둔다)**
 > - 12/6: 상위 재료 토큰 커버리지가 85%에 못 미치면 상위 재료만으로 진행하고 나머지는 미매핑으로 둔다.
 > - 12/8: 평가 0을 통과하지 못하거나 공식 나트륨 대조 상관이 0.7 미만이면 DPO를 건너뛰고 M0–M2와 닫힌 루프 비교로 간다.
+> - 12/8: 평가 1에서 Epicure가 한국어 NPMI 기준선보다 낮으면 궁합 점수를 한국어 NPMI로 바꾸고, 시간이 있으면 `K-FlavorGraph`를 학습한다.
 > - 12/9: 파일럿 tok/s로 계산한 샘플링 시간이 3시간을 넘으면 조건 수나 K를 줄인다.
 > - 12/10: 선호 쌍이 1,000개 미만이면 DPO는 1회만 하고 2차 DPO는 하지 않는다.
 
@@ -567,6 +590,7 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 | **5. Colab T4 (15GB) OOM 및 런타임 끊김** | `DPOTrainer` 중 CUDA OOM 또는 세션 종료 | `Qwen3-4B` 또는 `EXAONE-3.5-2.4B` 4-bit QLoRA + `use_gradient_checkpointing="unsloth"` + `bs=1, grad_accum=8, max_length=1280`으로 고정하고, 체크포인트와 샘플링 결과를 100건마다 Google Drive에 즉시 저장한다. |
 | **6. 논리 검증기 오탐(정상 한식을 오류로 판정)** | 미역국 참기름 볶음, 통깨 생략, 양념장 재료 등이 오류로 잡힘 | 12/8 평가 0 전에 train 분할의 공식 레시피로 규칙 ①·②·③의 오탐률을 측정하고, 10%를 넘는 규칙은 `Warning`으로 내린다. 묶음 이름(양념장) 매칭, 머리 명사 매칭, 관용 생략 재료 예외 목록을 확정한다. |
 | **7. 생성 시간 초과** | 파일럿 tok/s로 계산한 온폴리시 샘플링·평가 생성 시간이 반나절을 넘음 | vLLM(또는 Unsloth `fast_inference`)으로 배치 생성하고, 조건 수·K와 평가 2 조건 수를 같은 기준으로 줄인다. HF `generate` 단일 요청으로는 일정 안에 끝나지 않는다. |
+| **8. Epicure의 한식 쓰임 불일치** | 평가 1에서 한식 재료의 이웃·마스킹 예측이 한국어 NPMI보다 나쁨 | 궁합 점수를 한국어 NPMI(또는 둘의 가중 합)로 바꾸고, 시간이 있으면 `K-FlavorGraph`를 학습한다. 깻잎·들깨 구분 불가, 대추 같은 어휘 공백, 간장 종류 불일치는 매핑표에 기록한다. 가중치는 CC BY 4.0이라 발표 자료와 저장소에 출처를 적는다. |
 
 ---
 
@@ -576,7 +600,7 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 
 1. **FlavorGraph**: Park, D., Kim, K., Kim, S., Spranger, M., & Kang, J. (2021). *FlavorGraph: a large-scale food-chemical graph for generating food representations and recommending food pairings*. Scientific Reports, 11, 931. [DOI: 10.1038/s41598-020-79422-8](https://doi.org/10.1038/s41598-020-79422-8) · [GitHub](https://github.com/lamypark/FlavorGraph)
 2. **동아시아 부정 페어링**: Ahn, Y.-Y., Ahnert, S. E., Bagrow, J. P., & Barabási, A.-L. (2011). *Flavor network and the principles of food pairing*. Scientific Reports, 1, 196. [DOI: 10.1038/srep00196](https://doi.org/10.1038/srep00196)
-3. **Epicure (공출현·화학 분리 & 27개 프로브)**: Radzikowski, J., & Chen, J. (2026). *Epicure: Navigating the Emergent Geometry of Food Ingredient Embeddings*. [arXiv:2605.22391](https://arxiv.org/abs/2605.22391)
+3. **Epicure (공출현·화학 분리 & 27개 프로브)**: Radzikowski, J., & Chen, J. (2026). *Epicure: Navigating the Emergent Geometry of Food Ingredient Embeddings*. [arXiv:2605.22391](https://arxiv.org/abs/2605.22391) · 가중치(CC BY 4.0): [epicure-cooc](https://huggingface.co/Kaikaku/epicure-cooc) · [epicure-core](https://huggingface.co/Kaikaku/epicure-core) · [epicure-chem](https://huggingface.co/Kaikaku/epicure-chem) · [어휘·자료](https://huggingface.co/datasets/Kaikaku/epicure-corpus-resources)
 4. **Metapath2Vec / metapath2vec++**: Dong, Y., Chawla, N. V., & Swami, A. (2017). *metapath2vec: Scalable Representation Learning for Heterogeneous Networks*. KDD 2017. [DOI: 10.1145/3097983.3098036](https://doi.org/10.1145/3097983.3098036)
 5. **FlavorDB**: Garg, N., Sethupathy, A., Tuwani, R., et al. (2018). *FlavorDB: a database of flavor molecules*. Nucleic Acids Research, 46(D1), D1210–D1216. [DOI: 10.1093/nar/gkx957](https://doi.org/10.1093/nar/gkx957)
 6. **KitcheNette / FlavorDiffusion / FoodKG / RecipeGPT / Ingredient Substitution**:
@@ -621,6 +645,7 @@ $S_{\text{anti}}$는 축 4 점수, $P_{\text{hard}}$는 Hard Error와 사용자 
 - 농림수산식품교육문화정보원 레시피 DB: [농식품 공공데이터 포털](https://data.mafra.go.kr/opendata/data/indexOpenDataDetail.do?data_id=20150827000000000464)
 - 농촌진흥청 메뉴젠 음식·재료·조리 API: [공공데이터포털](https://www.data.go.kr/data/15143471/openapi.do)
 - 농촌진흥청 국가표준식품성분 DB 10.4: [농식품올바로](https://www.nics.go.kr/food/kfi/fct/fctIntro/list?menuId=PS03562)
+- USDA FoodData Central (CC0, 외국 재료 성분·가정용 계량 무게 보충): [FoodData Central](https://fdc.nal.usda.gov/)
 - sLLM 파인튜닝: [Unsloth](https://unsloth.ai), [TRL DPOTrainer 문서](https://huggingface.co/docs/trl/dpo_trainer), [LG EXAONE 3.5](https://github.com/LG-AI-EXAONE/EXAONE-3.5), [LG EXAONE 4.0](https://github.com/LG-AI-EXAONE/EXAONE-4.0)
 - 라이브러리 변경 사항: TRL `rpo_alpha` 폐기 안내 [huggingface/trl#5010](https://github.com/huggingface/trl/issues/5010) · Unsloth EXAONE 3.5 지원 [unslothai/unsloth#1406](https://github.com/unslothai/unsloth/issues/1406) · T4 추론 처리량 측정(Qwen3-4B, vLLM) [qwen3-t4-inference-engineering](https://github.com/akul-bharadwaj/qwen3-t4-inference-engineering)
 - 계량 환산: 농촌진흥청 국립식량과학원 농식품올바로 「한식양념장 기초조리의 이해 → 식재료 계량하기」(양념식재료의 무게와 부피 환산표). [농식품올바로](https://www.nics.go.kr/food/kfi/hsMarinade/list_01?menuId=PS03528)
