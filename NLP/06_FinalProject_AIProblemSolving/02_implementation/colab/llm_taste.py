@@ -97,16 +97,29 @@ def messages_for(r, shots=()) -> list[dict]:
 @torch.no_grad()
 def generate(tok, model, prompts: list[str], bs: int, max_new: int = 48) -> list[str]:
     model.eval()
-    order = np.argsort([len(p) for p in prompts])  # 길이가 비슷한 것끼리 묶어 채움(padding)을 줄인다
+    order = np.argsort([len(p) for p in prompts], kind="stable")  # 길이가 비슷한 것끼리 묶어 채움(padding)을 줄인다
     res = [None] * len(prompts)
-    for i in range(0, len(prompts), bs):
-        idx = order[i:i + bs]
-        enc = tok([prompts[j] for j in idx], return_tensors="pt", padding=True, add_special_tokens=False).to("cuda")
-        out = model.generate(**enc, max_new_tokens=max_new, do_sample=False, temperature=None, top_p=None,
-                             top_k=None, pad_token_id=tok.pad_token_id)
-        texts = tok.batch_decode(out[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+    i, cur = 0, bs
+    while i < len(prompts):
+        idx = order[i:i + cur]
+        texts = None
+        try:
+            enc = tok([prompts[j] for j in idx], return_tensors="pt", padding=True, add_special_tokens=False).to("cuda")
+            out = model.generate(**enc, max_new_tokens=max_new, do_sample=False, temperature=None, top_p=None,
+                                 top_k=None, pad_token_id=tok.pad_token_id)
+            texts = tok.batch_decode(out[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+        except torch.OutOfMemoryError:
+            if cur == 1:
+                raise
+        if texts is None:  # GPU 메모리가 모자라면 묶음 크기를 반으로(뒤의 글은 더 기니 끝까지 유지)
+            enc = out = None
+            torch.cuda.empty_cache()
+            cur = max(1, cur // 2)
+            log(f"  out of GPU memory at prompt {i}; batch size -> {cur}")
+            continue
         for j, t in zip(idx, texts):
             res[j] = t
+        i += len(idx)
     return res
 
 
@@ -129,6 +142,22 @@ def pick_shots(train: pd.DataFrame, seed: int, k_random: int = 5) -> list:
 def lora_targets(model) -> list[str]:
     skip = ("visual", "vision", "lm_head", "mtp", "merger", "audio")
     return [n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear) and not any(s in n for s in skip)]
+
+
+def micro_batches(b: list, micro_bs: int, max_tokens: int) -> list[list]:
+    """길이 오름차순 예제들을 작은 묶음으로 나눈다: 묶음 하나는 micro_bs개 이하, (개수 × 가장 긴 길이) ≤ max_tokens,
+    가장 긴 것이 가장 짧은 것의 2배 이하. 긴 예제(레시피 바꾸기)는 적게, 짧은 예제(재료 대체)는 많이 묶어
+    메모리와 채움(padding)을 함께 줄인다."""
+    out, cur = [], []
+    for x in b:
+        if cur and (len(cur) + 1 > micro_bs or (len(cur) + 1) * len(x[0]) > max_tokens
+                    or len(x[0]) > 2 * len(cur[0][0])):
+            out.append(cur)
+            cur = []
+        cur.append(x)
+    if cur:
+        out.append(cur)
+    return out
 
 
 def completion_loss(pm, ids, att, lab):

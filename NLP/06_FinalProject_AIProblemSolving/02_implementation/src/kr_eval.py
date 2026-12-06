@@ -29,7 +29,8 @@ PROC = ROOT / "data/processed"
 RAW = ROOT / "results/f2/raw"
 OUT = ROOT / "results/f2"
 COND = {"A": ("f2_q38_27b_answer.jsonl", "A Qwen3.8-27B 프롬프트"), "B": ("f2_q35_4b_base.jsonl", "B Qwen3.5-4B 프롬프트"),
-        "C": ("f2_q35_4b_ft.jsonl", "C Qwen3.5-4B F2 파인튜닝"), "D": (None, "D 양 조절기(계산기 기반)")}
+        "C": ("f2_q35_4b_ft.jsonl", "C Qwen3.5-4B F2 파인튜닝"),
+        "M": ("f2_q35_4b_mtl.jsonl", "M Qwen3.5-4B 세 과제 함께 학습(MTL)"), "D": (None, "D 양 조절기(계산기 기반)")}
 
 
 def parse(text: str) -> list[dict] | None:
@@ -120,7 +121,7 @@ def main() -> None:
         lines.append(f"| {lab} | " + " | ".join(cells) + " |")
     lines += ["\n**짝지은 차이(같은 사례끼리, %p) [95% 구간]**\n", "| 비교 | 방향 맞힘 | 모두 통과 |", "|---|---:|---:|"]
     piv = {k: df[df["cond"] == k].set_index("case") for k in df["cond"].unique()}
-    for a, b in [("C", "B"), ("C", "A"), ("A", "B"), ("D", "C")]:
+    for a, b in [("C", "B"), ("C", "A"), ("A", "B"), ("D", "C"), ("M", "B"), ("M", "C")]:
         if a not in piv or b not in piv:
             continue
         cells = []

@@ -31,6 +31,10 @@ PAIRS = [  # (나중 방법, 기준 방법, 표에 쓸 이름)
     ("V5_q35_4b_ft", "V4_q38_27b_fs", "C 파인튜닝(4B) − A 27B 예시 10개"),
     ("V4_q38_27b_zs", "V4_q35_4b_zs", "A 27B 프롬프트 − B 4B 프롬프트"),
 ]
+PAIRS_LATER = [  # 나중에 더한 비교. 위 비교의 부트스트랩 난수 순서를 바꾸지 않도록 뒤에서 따로 돈다
+    ("V5_q35_4b_mtl", "V4_q35_4b_zs", "MTL − B 프롬프트"),
+    ("V5_q35_4b_mtl", "V5_q35_4b_ft", "MTL − C 파인튜닝"),
+]
 N_BOOT = 1000
 
 
@@ -51,26 +55,27 @@ def main() -> None:
     preds = load_preds()
     rng = np.random.default_rng(0)
     rows = []
-    for split, set_name in [("recipe", "recipe"), ("train", "foods")]:
-        for a, b, label in PAIRS:
-            for t in TASTES:
-                codes = np.array(sorted(set(preds.loc[(preds["split"] == split) & (preds["taste"] == t), "code"])))
-                g = foods.loc[codes, t].values
-                A, B = matrix(preds, a, split, t, codes), matrix(preds, b, split, t, codes)
-                if A.size == 0 or B.size == 0:
-                    continue
-                ok = np.isfinite(g) & np.isfinite(A).all(0) & np.isfinite(B).all(0)
-                A, B, g = A[:, ok], B[:, ok], g[ok]
-                d_sp = stat(A, g, spearman) - stat(B, g, spearman)
-                d_mae = stat(A, g, mae) - stat(B, g, mae)
-                bs_sp, bs_mae = [], []
-                for _ in range(N_BOOT):
-                    k = rng.integers(0, len(g), len(g))
-                    bs_sp.append(stat(A[:, k], g[k], spearman) - stat(B[:, k], g[k], spearman))
-                    bs_mae.append(stat(A[:, k], g[k], mae) - stat(B[:, k], g[k], mae))
-                rows.append({"set": set_name, "pair": label, "taste": t, "n": int(ok.sum()),
-                             "d_spearman": d_sp, "sp_lo": np.nanpercentile(bs_sp, 2.5), "sp_hi": np.nanpercentile(bs_sp, 97.5),
-                             "d_mae": d_mae, "mae_lo": np.nanpercentile(bs_mae, 2.5), "mae_hi": np.nanpercentile(bs_mae, 97.5)})
+    for group in (PAIRS, PAIRS_LATER):
+        for split, set_name in [("recipe", "recipe"), ("train", "foods")]:
+            for a, b, label in group:
+                for t in TASTES:
+                    codes = np.array(sorted(set(preds.loc[(preds["split"] == split) & (preds["taste"] == t), "code"])))
+                    g = foods.loc[codes, t].values
+                    A, B = matrix(preds, a, split, t, codes), matrix(preds, b, split, t, codes)
+                    if A.size == 0 or B.size == 0:
+                        continue
+                    ok = np.isfinite(g) & np.isfinite(A).all(0) & np.isfinite(B).all(0)
+                    A, B, g = A[:, ok], B[:, ok], g[ok]
+                    d_sp = stat(A, g, spearman) - stat(B, g, spearman)
+                    d_mae = stat(A, g, mae) - stat(B, g, mae)
+                    bs_sp, bs_mae = [], []
+                    for _ in range(N_BOOT):
+                        k = rng.integers(0, len(g), len(g))
+                        bs_sp.append(stat(A[:, k], g[k], spearman) - stat(B[:, k], g[k], spearman))
+                        bs_mae.append(stat(A[:, k], g[k], mae) - stat(B[:, k], g[k], mae))
+                    rows.append({"set": set_name, "pair": label, "taste": t, "n": int(ok.sum()),
+                                 "d_spearman": d_sp, "sp_lo": np.nanpercentile(bs_sp, 2.5), "sp_hi": np.nanpercentile(bs_sp, 97.5),
+                                 "d_mae": d_mae, "mae_lo": np.nanpercentile(bs_mae, 2.5), "mae_hi": np.nanpercentile(bs_mae, 97.5)})
     df = pd.DataFrame(rows)
     if df.empty:
         print("비교할 짝이 아직 없다")
@@ -80,7 +85,7 @@ def main() -> None:
         print(f"\n**{s} — Δρ [95% 구간] / ΔMAE [95% 구간]** (Δρ는 클수록, ΔMAE는 작을수록 앞 방법이 낫다)\n")
         print("| 비교 | " + " | ".join(KO[t] for t in TASTES) + " |")
         print("|---|" + "---|" * len(TASTES))
-        for _, _, label in PAIRS:
+        for _, _, label in PAIRS + PAIRS_LATER:
             x = df[(df["set"] == s) & (df["pair"] == label)].set_index("taste")
             if x.empty:
                 continue

@@ -24,6 +24,7 @@ LABEL = {  # 표에 넣을 방법과 순서
     "V4_q35_4b_zs_cal": "V4 Qwen3.5-4B 프롬프트 + 눈금 직선",
     "V4_q35_4b_fs": "V4 Qwen3.5-4B 예시 10개",
     "V5_q35_4b_ft": "V5 Qwen3.5-4B 파인튜닝 (C)",
+    "V5_q35_4b_mtl": "V5 Qwen3.5-4B 세 과제 함께 학습 (MTL)",
     "P_Lasso5D": "논문 Lasso 5D (LOO 학습)",
     "P_Hybrid": "논문 Hybrid (LOO 학습)",
 }
