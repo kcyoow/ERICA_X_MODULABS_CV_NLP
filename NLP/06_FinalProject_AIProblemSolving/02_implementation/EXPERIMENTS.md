@@ -199,6 +199,8 @@ Qwen3.5-4B를 고른 이유:
 | [src/subs_data.py](src/subs_data.py) | Recipe1MSubs 평가 세트를 제한 언피클러로 읽어 표본 1,000개를 만든다 | 로컬 |
 | [colab/llm_subs.py](colab/llm_subs.py), [colab/modal_subs.py](colab/modal_subs.py) | 재료 대체 후보 10개 생성(zero-shot)과 그 Modal 실행기 | GPU / 로컬에서 Modal로 |
 | [src/subs_eval.py](src/subs_eval.py) | 대체 후보 채점: Hit@1·3·10, MRR@10, 부트스트랩 구간(`results/subs/summary.md`) | 로컬 |
+| [colab/taste_names.py](colab/taste_names.py), [colab/modal_names.py](colab/modal_names.py) | 재료 이름의 오미 점수(B, 다시 학습한 C)와 그 Modal 실행기 | GPU / 로컬에서 Modal로 |
+| [src/subs_rerank.py](src/subs_rerank.py) | 대체 후보를 오미 벡터로 다시 줄 세운 채점(`results/subs/rerank.md`) | 로컬 |
 | [src/merge_gpu_results.py](src/merge_gpu_results.py) | Modal 결과를 `results/e1/` 본 파일로 모으고, 이전 결과는 `archive/`로 옮긴다 | 로컬 |
 | [src/e1_llm_calibrate.py](src/e1_llm_calibrate.py) | B 프롬프트 점수의 눈금 직선 기준선 | 로컬 |
 | [src/e1_report.py](src/e1_report.py) | 모든 예측을 정답과 비교한 표(`results/e1/metrics.csv`, `vector.csv`) | 로컬 |
@@ -345,6 +347,25 @@ MODAL_PROFILE=<프로필 이름> modal run colab/modal_taste.py --model Qwen/Qwe
 - **Hit@10은 GISMo보다 낮다**(46% vs 54%). LLM은 흔한 대체재를 고르고, GISMo는 이 데이터의 학습 세트로 어휘 전체를 순위 매기기 때문으로 보인다.
 - 비교의 한계: 표본 1,000개, 제목 없음, MRR은 후보 10개 안에서만 잼(공개 값은 전체 순위)이라 공개 값과는 대략 비교만 할 수 있다.
 - 쓰임: F2로 학습한 모델이 이 점수를 잃지 않는지(일반 대체 능력 유지) 같은 표본으로 다시 잰다.
+
+### 12/7 — 맛 기준 재정렬: 오미 벡터가 '좋은 대체'를 고르는 데 도움이 되나
+
+B·A가 쓴 대체 후보 10개를, 원래 재료와 오미 벡터가 가까운 순으로 다시 줄 세웠다. 오미 점수는 B(파인튜닝 전)와 C(학습 식품 전체로 다시 학습한 파인튜닝 모델)로 매겼다. 입력은 'Food: 이름' 한 줄이다. 조절할 숫자 없이 두 방식을 봤다: 맛만(거리 순), 합치기(원래 순위 + 맛 순위). 채점은 [src/subs_rerank.py](src/subs_rerank.py)로 했다.
+
+| 후보 | 오미 점수 | 원래 Hit@1 | 맛만 | 합치기 |
+|---|---|---:|---:|---:|
+| B 4B | B 프롬프트 | 21.1 | 6.2 (−14.9) | 13.9 (−7.2) |
+| B 4B | C 파인튜닝 | 21.1 | 7.3 (−13.8) | 14.5 (−6.6) |
+| A 27B | B 프롬프트 | 22.1 | 6.0 (−16.1) | 14.3 (−7.8) |
+| A 27B | C 파인튜닝 | 22.1 | 9.0 (−13.1) | 15.7 (−6.4) |
+
+값은 %이고, 괄호는 원래 순서 대비 차이다. 차이의 95% 구간은 모두 0 아래다.
+
+진단으로, 정답 후보가 오답 후보보다 원래 재료와 맛이 가까운 비율을 봤다. B 오미로 0.56, C 오미로 0.58–0.59였다(0.5면 신호 없음).
+
+- **맛이 비슷한 재료가 좋은 대체라는 가정은 약하다.** 맛 신호가 조금 있긴 하지만(0.56–0.59), LLM이 정한 순서(재료의 역할·종류·레시피 맥락)가 훨씬 강하다. 그래서 맛만으로 고르면 Hit@1이 1/3 수준으로 떨어진다.
+- **파인튜닝한 오미(C)가 원래 오미(B)보다 대체 신호가 조금 더 많다.** 진단 비율이 0.58–0.59 대 0.56이고, 재정렬 손해도 더 작다. 다만 구간으로 확인하지는 않았다.
+- **앱 설계에 주는 뜻**: 대체 후보는 LLM이 고르고, 오미 벡터는 '요청한 맛 쪽으로 움직였는지'를 재는 계산과 검사에 쓴다. 이것이 PLAN의 파이프라인 D(계산기 + 양 조절 + LLM 글쓰기) 구조와 맞는다. 맛을 보존하는 대체가 목표가 아니라, 요청한 방향으로 맛을 바꾸는 것이 목표이기 때문이기도 하다.
 
 ### 12/6 — 한식 짠맛 계산기 v0 점검 (E3 준비)
 
