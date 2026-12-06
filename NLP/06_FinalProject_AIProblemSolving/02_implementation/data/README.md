@@ -16,6 +16,7 @@
 | Umami Database (유리 글루탐산·IMP·GMP, mg/100 g) | V2 감칠맛 | 없음 | — | 내려받기가 없어 재료별로 웹에서 옮겨 적는다 | — |
 | NEVO 2025/9.0 (네덜란드 성분 DB, 식품 2,328개, 나트륨·당류·단백질·지방 등 약 140개 열) | ①의 패널 데이터에 성분 붙이기(V2) | 받음(12/6, 이용 조건 동의) | `raw/nevo_2025_9_0/` | RIVM 신청 페이지에서 조건에 동의하고 받은 ZIP(엑셀·CSV·이용 조건 PDF) | 원본 그대로 쓰고 출처·버전을 적는다. 수정 금지, 덧붙이기는 표시하면 가능. 계산 결과에는 'Based on data from NEVO online version 2025/9.0, RIVM, Bilthoven'을 적는다 |
 | Recipe1MSubs 평가 세트·어휘 (Fatemi 외 2023, Meta AI) | 외부 재료 대체 벤치마크([EXPERIMENTS.md 4.4절](../EXPERIMENTS.md#44-외부-벤치마크-제안-127-조사)) | 받음(12/7, 평가 10,747개와 어휘만) | `raw/recipe1msubs/` | `dl.fbaipublicfiles.com/gismo/`의 `test_comments_subs.pkl`, `vocab_ingrs.pkl`. pickle이라 `src/subs_data.py`의 제한 언피클러로 연다 | CC BY-NC(GISMo 저장소 기준) |
+| 감칠·신맛 성분표 (유리 글루탐산·IMP·GMP mg/100 g, 산 g/100 g) | 한식 계산기 v1 | 만듦(12/7, 61행) | [umami_acid_table.csv](umami_acid_table.csv) | Umami Information Center 표, FSANZ 보고서, 리뷰 논문 값으로 만들고 근거 없는 것은 '추정'으로 표시 | 행마다 출처 열 |
 
 `source/`는 `NLP/06_FinalProject_AIProblemSolving/source/`(로컬 전용 참고 자료)다. `data/processed/`(정답 표, 대체 표본 1,000개 등)도 로컬 전용이다.
 

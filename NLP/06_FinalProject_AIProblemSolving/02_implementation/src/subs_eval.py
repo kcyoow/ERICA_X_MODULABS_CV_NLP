@@ -18,7 +18,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 PROC = ROOT / "data/processed"
 RES = ROOT / "results/subs"
-LABEL = {"q35_4b": "Qwen3.5-4B 프롬프트 (B)", "q38_27b": "Qwen3.8-27B 프롬프트 (A)"}
+LABEL = {"q35_4b": "Qwen3.5-4B 프롬프트 (B)", "q38_27b": "Qwen3.8-27B 프롬프트 (A)",
+         "q35_4b_f2ft": "Qwen3.5-4B F2 파인튜닝 (C)"}
 PUBLISHED = [  # 전체 평가 세트 10,747개 기준 공개 값(%)
     ("GISMo (2025 논문 비교표 기준)", 20.56, 35.89, 54.27, 31.51),
     ("Mistral 7B 파인튜닝 SFT (2025)", 22.04, 33.66, 40.96, 28.83),

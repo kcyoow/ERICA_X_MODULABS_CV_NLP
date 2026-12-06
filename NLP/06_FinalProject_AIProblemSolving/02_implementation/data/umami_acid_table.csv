@@ -1,0 +1,62 @@
+keyword,glu_mg,imp_mg,gmp_mg,acid_g,basis,source
+간장,1264,0,0,0,문헌,FSANZ Technical Report 20 표2(한국 간장 1264 mg/100 g; Yoshida 1998)
+된장,450,0,0,0,문헌 범위 중간,Umami Information Center: miso 200–700 mg/100 g
+쌈장,300,0,0,0,추정,된장·고추장 사이 값으로 둠
+고추장,200,0,0,0,추정,근거 표 없음. 발효 장류 하한 근처로 둠
+액젓,1000,0,0,0,문헌 범위,Umami Information Center: nampla 950; FSANZ: fish sauce 727–1383
+새우젓,500,0,0,0,추정,근거 표 없음. 젓갈류로 액젓의 절반으로 둠
+굴소스,900,0,0,0,문헌,Umami Information Center: oyster sauce 900
+멸치,630,0,0,0,문헌,Umami Information Center: anchovies 630 (IMP 0)
+다시마,1600,0,0,0,문헌 범위,"Umami Information Center: kombu 240–3380 (종류별), Kurihara 2015: 1200–3400"
+가쓰오부시,285,600,0,0,문헌,Kurihara 2015: dried bonito IMP 470–800; ANDEAL 표: bonito glutamate 285
+건표고,1060,0,150,0,문헌,Umami Information Center: dried shiitake 1060 / GMP 150
+말린표고,1060,0,150,0,문헌,Umami Information Center: dried shiitake 1060 / GMP 150
+표고,70,0,0,0,문헌,Umami Information Center: shiitake 70
+팽이,90,0,50,0,문헌,Umami Information Center: enoki 90 / GMP 50 (가열)
+버섯,60,0,0,0,문헌 범위,Umami Information Center: common mushroom 40–110
+파마산,1400,0,0,0,문헌 범위,Umami Information Center: Parmigiano 1200–1680
+치즈,180,0,0,0,문헌,Umami Information Center: cheddar 180
+토마토,200,0,0,0.4,문헌 범위(산은 추정),Umami Information Center: tomatoes 150–250
+케첩,300,0,0,1.2,추정,근거 표 없음. 농축 토마토와 식초가 들어 있어 토마토보다 높게 둠
+김치,240,0,0,0.6,문헌,Umami Information Center: kimchi 240; 산도 0.4–0.8%(NCBI Bookshelf NBK234703)
+김,1380,20,40,0,문헌,Kurihara 2015: nori 1380; Umami Information Center: IMP 1–40 / GMP 3–80
+미원,78000,0,0,0,계산,MSG 일수화물의 글루탐산 비율 약 78%
+다시다,20000,0,0,0,추정,제품 성분표 확인 필요. 조미료 함량 일부로 둠
+새우,120,90,0,0,문헌,Umami Information Center: shrimp 120 / IMP 90
+바지락,150,0,0,0,문헌 범위,ANDEAL 표: clam 208; Umami Information Center: littleneck clam 90
+조개,150,0,0,0,문헌 범위,ANDEAL 표: clam 208; Umami Information Center: littleneck clam 90
+가리비,140,0,0,0,문헌,Umami Information Center: scallop 140
+굴,137,0,0,0,문헌,ANDEAL 표: oyster 137
+오징어,146,0,0,0,문헌,ANDEAL 표: squid 146
+참치,188,0,0,0,문헌,ANDEAL 표: tuna 188
+고등어,215,0,0,0,문헌,ANDEAL 표: mackerel 215
+소고기,10,80,0,0,문헌,Umami Information Center: beef 10 / IMP 80
+쇠고기,10,80,0,0,문헌,Umami Information Center: beef 10 / IMP 80
+돼지고기,10,230,0,0,문헌,Umami Information Center: pork 10 / IMP 230
+닭,22,190,0,0,문헌 범위,Umami Information Center: chicken 20–50 / IMP 150–230
+달걀,20,0,0,0,문헌,Umami Information Center: chicken eggs 20
+계란,20,0,0,0,문헌,Umami Information Center: chicken eggs 20
+완두,110,0,0,0,문헌,Umami Information Center: green peas 110
+옥수수,100,0,0,0,문헌 범위,Umami Information Center: corn 70–110
+마늘,100,0,0,0,문헌,Umami Information Center: garlic 100
+양파,50,0,0,0,문헌,ANDEAL 표: onion 51
+감자,70,0,0,0,문헌 범위,Kurihara 2015: potato 30–100
+배추,90,0,0,0,문헌 범위,Umami Information Center: Chinese cabbage 20–90
+당근,50,0,0,0,문헌 범위,Kurihara 2015: carrot 40–80
+브로콜리,100,0,0,0,문헌 범위,ANDEAL 표: broccoli 176; msgfacts 176(낮춰 잡음)
+시금치,48,0,0,0,문헌,ANDEAL 표: spinach 48
+콩,66,0,0,0,문헌,ANDEAL 표: soy beans 66
+식초,0,0,0,5.0,기준,"미국 식품 기준 아세트산 4 g/100 mL 이상, 보통 5–7%"
+발사믹,0,0,0,6.0,문헌 범위,Chanticleer Society 표: balsamic 6–7%
+레몬,0,0,0,4.8,문헌,Penniston 외 2008(PMC2637791): 레몬즙 시트르산 48.0 g/L
+라임,0,0,0,4.6,문헌,Penniston 외 2008(PMC2637791): 라임즙 45.8 g/L
+매실,0,0,0,1.5,추정,근거 표 없음
+유자,0,0,0,1.0,추정,근거 표 없음
+요구르트,0,0,0,0.9,추정,젖산 발효유 일반값으로 둠
+요거트,0,0,0,0.9,추정,젖산 발효유 일반값으로 둠
+오렌지,0,0,0,0.8,문헌 범위,괌대학 자료: 오렌지즙 적정 산도 0.55–1.04%
+파인애플,0,0,0,0.8,추정,근거 표 없음
+사과,0,0,0,0.5,추정,근거 표 없음
+피클,0,0,0,1.5,추정,근거 표 없음
+머스터드,0,0,0,1.5,추정,근거 표 없음
+마요네즈,0,0,0,0.4,추정,근거 표 없음
