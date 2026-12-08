@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "results/loop/raw"
 OUT = ROOT / "results/loop"
 CONDS = ["T", "TS", "TR", "TRS", "TSB", "TO", "TH", "TRH"]
-COLS = ["format_ok", "dir_ok", "pass", "err", "other_max", "other_mean", "n_changed", "mass"]
+COLS = ["format_ok", "dir_ok", "pass", "err", "other_max", "other_mean", "n_changed", "mass", "n_new"]
 NAME = {"T": "계산기 정보", "TS": "+ 영향 표", "TR": "+ 사례 3개", "TRS": "+ 사례 3개 + 영향 표", "TSB": "+ 영향 표, 고칠 점 없이 '다시'만", "TO": "+ 계산기 후보, 결과 보고 추가",
         "TH": "LLM이 재료 고르고 계산기가 양, 결과 보고 추가", "TRH": "+ 사례 3개, LLM이 재료 고르고 계산기가 양, 결과 보고 추가"}
 
@@ -37,7 +37,7 @@ def reasons(d: pd.DataFrame) -> str:
     ok = f["format_ok"].astype(bool)
     g = f[ok]
     return (f"{len(f)} | {(~ok).sum()} | {(~g['dir_ok'].astype(bool)).sum()} | {(g['dir_ok'].astype(bool) & (g['err'] > 0.05)).sum()} | "
-            f"{(g['other_max'] > 0.05).sum()} | {(g['n_changed'] > 3).sum()} | {(g['mass'] > 0.10).sum()}")
+            f"{(g['other_max'] > 0.05).sum()} | {(g['n_new'] > 0).sum()} | {(g['n_changed'] > 3).sum()} | {(g['mass'] > 0.10).sum()}")
 
 
 def main() -> None:
@@ -75,7 +75,10 @@ def main() -> None:
              "R = 비슷한 학습 사례 3개, B = 고칠 점 없이 '통과 못 함, 다시'만, O = 계산기 후보 표, "
              "H = LLM은 바꿀 재료만 고르고 계산기 양 조절기가 양을 정함(통과 못 하면 계산기가 그 재료로 해 본 결과를 보고 재료를 다시 고름). 'k번 고침' = 계산기 검사를 통과하지 못한 사례만 고칠 점(요청 맛·다른 맛·바뀐 재료 수·총량)을 받아 "
              "k번 다시 답한 결과(통과한 사례는 그 답 유지). 채점은 src/kr_eval과 같다.",
-             "주의: 고칠 점을 주는 계산기와 채점 계산기가 같다(시스템 설계상 의도지만 순환이 있다). 249개 평가 사례, 짝지은 부트스트랩 95% 구간.\n",
+             "주의: 고칠 점을 주는 계산기와 채점 계산기가 같다(시스템 설계상 의도지만 순환이 있다). 249개 평가 사례, 짝지은 부트스트랩 95% 구간.",
+             "12/8 오전 채점기 수정 뒤 다시 채점한 값이다: 원래 거의 없던 맛이 새로 생기면 실패로 보고, 같은 이름 재료는 합쳐서 센다. "
+             "고치기 답(r1 이후)은 수정 전 검사기로 받은 것이라, 수정한 검사기로 고치기를 다시 돌리면 달라질 수 있다. "
+             "파인튜닝 모델과 Claude는 고치기 없이 한 번 답한 것이므로 고친 조건과 같은 구조의 비교가 아니다.\n",
              "| 조건 | 방향 맞힘 | 크기 오차 중앙값 | 다른 맛 변화 평균 | 바뀐 재료 중앙값 | 모든 검사 통과 | 형식 실패 |", "|---|---:|---:|---:|---:|---:|---:|"]
     for k, d in res.items():
         ok = d["format_ok"].astype(bool)
@@ -133,7 +136,7 @@ def main() -> None:
         if a in res and b in res and a != b:
             lines.append(f"| {a} − {b} | {why} | {dpct(res[a]['dir_ok'].values, res[b]['dir_ok'].values)} | "
                          f"{dpct(res[a]['pass'].values, res[b]['pass'].values)} |")
-    lines += ["\n실패 이유(겹쳐 셈)\n", "| 조건 | 실패 | 형식 | 방향 | 크기 >5%p | 다른 맛 >5% | 바뀐 재료 >3 | 총량 >10% |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    lines += ["\n실패 이유(겹쳐 셈)\n", "| 조건 | 실패 | 형식 | 방향 | 크기 >5%p | 다른 맛 >5% | 없던 맛 생김 | 바뀐 재료 >3 | 총량 >10% |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for k in dict.fromkeys([first("T"), last("T"), first("TS"), last("TS"), first("TRS"), label("TRS", 2), last("TRS"), last("TSB"), first("TO"), last("TO"), first("TH"), last("TH"), first("TR"), last("TR"), first("TRH"), last("TRH"), "C 4B 파인튜닝", "Claude Opus 5.5 T", "D 양 조절기"]):
         if k in res:
             lines.append(f"| {k} | {reasons(res[k])} |")

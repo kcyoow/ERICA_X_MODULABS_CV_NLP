@@ -84,11 +84,19 @@ def is_changed(a: float, b: float) -> bool:
     return (a == 0 and b > 0) or abs(b - a) > max(0.1, 0.02 * a)
 
 
+def by_name(items: list[dict]) -> dict:
+    """이름별 g 합(src/kr_modify.by_name과 같다)."""
+    g = {}
+    for i in items:
+        g[i["name"]] = g.get(i["name"], 0) + i["grams"]
+    return g
+
+
 def checks(v0: dict, v1: dict, items0: list[dict], items1: list[dict], taste: str, goal: float) -> dict:
     ch = change(v0, v1)
     others = [t for t in TASTES if t != taste and v0[t] >= BASE_MIN[t]]
-    g0 = {i["name"]: i["grams"] for i in items0}
-    g1 = {i["name"]: i["grams"] for i in items1}
+    new = [t for t in TASTES if t != taste and v0[t] < BASE_MIN[t] <= v1[t]]  # 원래 거의 없던 맛이 새로 생김(kr_modify.checks와 같다)
+    g0, g1 = by_name(items0), by_name(items1)
     names = set(g0) | set(g1)
     changed = [n for n in names if is_changed(g0.get(n, 0), g1.get(n, 0))]
     shape = sum(abs(g1.get(n, 0) - g0.get(n, 0)) for n in names) / max(1e-9, sum(g0.values()))
@@ -97,9 +105,16 @@ def checks(v0: dict, v1: dict, items0: list[dict], items1: list[dict], taste: st
     r = {"d_req": ch[taste], "err": abs(ch[taste] - goal) if math.isfinite(ch[taste]) else float("nan"),
          "dir_ok": bool(math.isfinite(ch[taste]) and (ch[taste] > 0) == (goal > 0) and abs(ch[taste]) >= 0.02),
          "other_max": max(fin, default=0.0), "other_mean": (sum(fin) / len(fin)) if fin else 0.0,
-         "n_changed": len(changed), "shape": shape, "mass": mass, "others": {o: ch[o] for o in others}}
-    r["pass"] = bool(r["dir_ok"] and r["err"] <= 0.05 and r["other_max"] <= 0.05 and r["n_changed"] <= 3 and r["mass"] <= 0.10)
+         "n_changed": len(changed), "shape": shape, "mass": mass, "others": {o: ch[o] for o in others},
+         "n_new": len(new), "new": new}
+    r["pass"] = bool(r["dir_ok"] and r["err"] <= 0.05 and r["other_max"] <= 0.05 and r["n_new"] == 0
+                     and r["n_changed"] <= 3 and r["mass"] <= 0.10)
     return r
+
+
+def new_line(r: dict) -> list[str]:
+    """고칠 점 문장: 원래 거의 없던 맛이 새로 생겼을 때만 한 줄."""
+    return [f"- 원래 거의 없던 맛이 새로 생김: {', '.join(KO[t] for t in r['new'])} → 이 맛을 내는 재료를 더하거나 늘리지 말 것"] if r.get("new") else []
 
 
 def parse(text: str) -> list[dict] | None:
@@ -217,6 +232,8 @@ def options_block(case: dict, show: int = 4) -> str:
             why.append(f"{KO[t]} 목표에 못 미침" if abs(r["d_req"]) < abs(goal) else f"{KO[t]} 목표를 넘음")
         if r["other_max"] > 0.05:
             why.append("다른 맛 5% 넘게 변함")
+        if r["n_new"]:
+            why.append("없던 맛이 새로 생김")
         if r["mass"] > 0.10:
             why.append("총량 10% 넘게 변함")
         eff = ", ".join(f"{KO[o]} {_pct(v)}" for o, v in [(t, r["d_req"])] + [(o, r["others"][o]) for o in keep if o != t]
@@ -245,6 +262,7 @@ def feedback(case: dict, text: str) -> tuple[bool, str]:
         msg.append(f"- 요청한 {KO[t]}: {_pct(r['d_req'])} (목표 {_pct(goal)}, 허용 ±5%p) → {state}")
     bad = [f"{KO[o]} {_pct(v)}" for o, v in r["others"].items() if math.isfinite(v) and abs(v) > 0.05]
     msg.append(f"- 다른 맛(각각 ±5% 이내로): {', '.join(bad) if bad else '괜찮음'}")
+    msg += new_line(r)
     msg.append(f"- 바뀐 재료 {r['n_changed']}개(3개 이하로){' → 너무 많음' if r['n_changed'] > 3 else ''}")
     msg.append(f"- 총량 변화 {100 * r['mass']:.1f}%(10% 이하로){' → 너무 큼' if r['mass'] > 0.10 else ''}")
     msg.append("위 검사를 모두 통과하도록 재료 전체를 같은 JSON 형식으로 다시 답하세요.")
@@ -311,10 +329,7 @@ def choice(case: dict, items1: list[dict] | None) -> tuple[set[str], str | None]
     """src/hybrid_eval.choice와 같다: LLM 답에서 바꾼 원래 재료와 더한 보정 재료(처음 것)."""
     if items1 is None:
         return None
-    g0 = {i["name"]: i["grams"] for i in case["items"]}
-    g1 = {}
-    for i in items1:
-        g1[i["name"]] = g1.get(i["name"], 0) + i["grams"]
+    g0, g1 = by_name(case["items"]), by_name(items1)
     only = {n for n in g0 if is_changed(g0[n], g1.get(n, 0))}
     add = next((n for n in g1 if n not in g0 and n in ADDITIVES.values() and g1[n] > 0), None)
     return (only, add) if only or add else None
@@ -350,6 +365,7 @@ def hybrid(case: dict, text: str) -> tuple[str, bool, str]:
         msg.append(f"- 요청한 {KO[t]}: {_pct(r['d_req'])} (목표 {_pct(goal)}, 허용 ±5%p) → {state}")
     bad = [f"{KO[o]} {_pct(v)}" for o, v in r["others"].items() if math.isfinite(v) and abs(v) > 0.05]
     msg.append(f"- 다른 맛(각각 ±5% 이내로): {', '.join(bad) if bad else '괜찮음'}")
+    msg += new_line(r)
     msg.append(f"- 바뀐 재료 {r['n_changed']}개(3개 이하로){' → 너무 많음' if r['n_changed'] > 3 else ''}")
     msg.append(f"- 총량 변화 {100 * r['mass']:.1f}%(10% 이하로){' → 너무 큼' if r['mass'] > 0.10 else ''}")
     msg.append("이 재료로는 검사를 통과하지 못한다. 바꿀 재료를 다시 골라라(다른 재료, 함께 바꿀 재료 추가, 꼭 필요하면 소금·설탕·식초·표고버섯가루 중 하나 더하기). "

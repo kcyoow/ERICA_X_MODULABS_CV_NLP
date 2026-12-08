@@ -20,7 +20,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kr_calc import ADDITIVES  # noqa: E402
 from kr_eval import parse, score  # noqa: E402
-from kr_modify import is_changed, solve  # noqa: E402
+from kr_modify import by_name, is_changed, solve  # noqa: E402
 from rag_eval import dpct, pct  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +36,7 @@ SOURCES = {"4B 프롬프트만(P)": "results/rag/raw/f2_q35_4b_P_answer.jsonl",
 def choice(case: dict, items1: list[dict] | None) -> tuple[set[str], str | None] | None:
     if items1 is None:
         return None
-    g0 = {i["name"]: i["grams"] for i in case["items"]}
-    g1 = {}
-    for i in items1:
-        g1[i["name"]] = g1.get(i["name"], 0) + i["grams"]
+    g0, g1 = by_name(case["items"]), by_name(items1)  # 같은 이름이 두 번 나오는 레시피도 이름별 합으로 비교
     only = {n for n in g0 if is_changed(g0[n], g1.get(n, 0))}
     add = next((n for n in g1 if n not in g0 and n in ADDS and g1[n] > 0), None)
     return (only, add) if only or add else None
