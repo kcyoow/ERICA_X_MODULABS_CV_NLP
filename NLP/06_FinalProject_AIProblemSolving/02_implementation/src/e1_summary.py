@@ -25,6 +25,8 @@ LABEL = {  # 표에 넣을 방법과 순서
     "V4_q35_4b_fs": "V4 Qwen3.5-4B 예시 10개",
     "V5_q35_4b_ft": "V5 Qwen3.5-4B 파인튜닝 (C)",
     "V5_q35_4b_mtl": "V5 Qwen3.5-4B 세 과제 함께 학습 (MTL)",
+    "V6_q35_4b_probe": "V6 Qwen3.5-4B 내부 벡터 + 릿지 (질문, 학습 없음)",
+    "V6_q35_4b_probe_desc": "V6 Qwen3.5-4B 내부 벡터 + 릿지 (설명 평균)",
     "P_Lasso5D": "논문 Lasso 5D (LOO 학습)",
     "P_Hybrid": "논문 Hybrid (LOO 학습)",
 }

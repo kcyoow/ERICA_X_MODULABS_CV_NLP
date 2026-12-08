@@ -27,8 +27,12 @@ SYSTEM = ("너는 요리 레시피를 사용자의 입맛에 맞게 고치는 �
           "소금·설탕·식초·표고버섯가루 중 하나를 더할 수 있다. 다른 재료로 바꾸지는 않는다. 답은 JSON만 쓴다.")
 
 
-def msgs(user: str) -> list[dict]:
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+def msgs(user: str, shots=()) -> list[dict]:
+    """shots: 비슷한 학습 사례 [{"user", "answer"}](RAG 실험). 없으면 원래와 같은 질문."""
+    out = [{"role": "system", "content": SYSTEM}]
+    for s in shots:
+        out += [{"role": "user", "content": s["user"]}, {"role": "assistant", "content": s["answer"]}]
+    return out + [{"role": "user", "content": user}]
 
 
 def sft(tok, model, cases: list[dict], args):
@@ -78,7 +82,7 @@ def sft(tok, model, cases: list[dict], args):
 
 
 def answer(tok, model, cases, bs, path: Path):
-    texts = generate(tok, model, [render(tok, msgs(c["user"])) for c in cases], bs, max_new=512)
+    texts = generate(tok, model, [render(tok, msgs(c["user"], c.get("shots", ()))) for c in cases], bs, max_new=512)
     with open(path, "w") as f:
         for k, t in enumerate(texts):
             f.write(json.dumps({"case": k, "text": t}, ensure_ascii=False) + "\n")
@@ -98,11 +102,12 @@ def main():
     ap.add_argument("--micro_bs", type=int, default=4)
     ap.add_argument("--skip_base", type=int, default=0, help="1이면 학습 전 답(B)을 다시 만들지 않는다")
     ap.add_argument("--subs", default="", help="Recipe1MSubs 표본 경로. 주면 학습 뒤 대체 후보도 만든다")
+    ap.add_argument("--load_4bit", type=int, default=0, help="1이면 가중치를 4비트로(40 GB GPU의 27B용)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     test = [json.loads(l) for l in open(args.test)]
-    tok, model = load(args.model)
+    tok, model = load(args.model, quant4=bool(args.load_4bit))
     if args.mode == "answer":
         answer(tok, model, test, args.bs, out / f"f2_{args.tag}_answer.jsonl")
         return

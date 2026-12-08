@@ -35,6 +35,12 @@ PAIRS_LATER = [  # 나중에 더한 비교. 위 비교의 부트스트랩 난수
     ("V5_q35_4b_mtl", "V4_q35_4b_zs", "MTL − B 프롬프트"),
     ("V5_q35_4b_mtl", "V5_q35_4b_ft", "MTL − C 파인튜닝"),
 ]
+PAIRS_PROBE = [  # 선형 프로브(파인튜닝 없음) 비교. 앞 비교들의 난수 순서를 바꾸지 않도록 맨 뒤에서 돈다
+    ("V6_q35_4b_probe", "V5_q35_4b_ft", "선형 프로브 − C 파인튜닝"),
+    ("V6_q35_4b_probe", "V4_q35_4b_zs", "선형 프로브 − B 프롬프트"),
+    ("V6_q35_4b_probe", "V3_epicure", "선형 프로브 − V3 Epicure"),
+    ("V6_q35_4b_probe_desc", "V6_q35_4b_probe", "설명 평균 − 질문 마지막 토큰"),
+]
 N_BOOT = 1000
 
 
@@ -55,7 +61,7 @@ def main() -> None:
     preds = load_preds()
     rng = np.random.default_rng(0)
     rows = []
-    for group in (PAIRS, PAIRS_LATER):
+    for group in (PAIRS, PAIRS_LATER, PAIRS_PROBE):
         for split, set_name in [("recipe", "recipe"), ("train", "foods")]:
             for a, b, label in group:
                 for t in TASTES:
@@ -85,7 +91,7 @@ def main() -> None:
         print(f"\n**{s} — Δρ [95% 구간] / ΔMAE [95% 구간]** (Δρ는 클수록, ΔMAE는 작을수록 앞 방법이 낫다)\n")
         print("| 비교 | " + " | ".join(KO[t] for t in TASTES) + " |")
         print("|---|" + "---|" * len(TASTES))
-        for _, _, label in PAIRS + PAIRS_LATER:
+        for _, _, label in PAIRS + PAIRS_LATER + PAIRS_PROBE:
             x = df[(df["set"] == s) & (df["pair"] == label)].set_index("taste")
             if x.empty:
                 continue

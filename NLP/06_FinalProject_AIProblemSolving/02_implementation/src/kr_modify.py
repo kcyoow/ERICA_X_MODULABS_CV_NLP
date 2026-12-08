@@ -87,10 +87,14 @@ def checks(v0: dict, v1: dict, items0: list[dict], items1: list[dict], taste: st
     return r
 
 
-def solve(items: list[dict], taste: str, goal: float) -> tuple[list[dict], dict] | None:
+def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
+          only: set[str] | None = None) -> tuple[list[dict], dict] | None:
+    """add: 더할 수 있는 재료. "v1"(기본)은 올리는 요청에만 그 맛의 더하기 재료(학습 데이터를 만든 규칙). src/d2_eval은 다른 재료도 시험한다.
+    only: 주면 이 이름의 재료만 양을 바꾼다(양념이 아니어도). src/hybrid_eval에서 LLM이 고른 재료로 제한할 때 쓴다."""
     v0 = vector(items)
-    levers = [k for k, i in enumerate(items) if is_lever(i["name"])]
-    add = ADDITIVES[taste] if goal > 0 else None
+    levers = [k for k, i in enumerate(items) if (i["name"] in only if only is not None else is_lever(i["name"]))]
+    if add == "v1":
+        add = ADDITIVES[taste] if goal > 0 else None
     if not levers and add is None:
         return None
     tot = v0["mass"]

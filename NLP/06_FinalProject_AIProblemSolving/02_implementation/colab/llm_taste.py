@@ -4,6 +4,8 @@
   zs  프롬프트만 (V4): 식품 627개 전부
   fs  예시 10개를 준 프롬프트 (V4): 접기 k마다 학습 식품에서 예시를 골라 접기 k 식품과 레시피 70개를 예측
   ft  LoRA 파인튜닝 (V5): 접기 k를 뺀 학습 식품으로 학습하고 접기 k 식품과 레시피 70개를 예측
+  rag 예시 10개를 가장 비슷한 학습 식품으로(파인튜닝 없음). 이웃 목록은 --rag(src/rag_build.py)에서 읽는다
+  ing 레시피만: 재료마다 패널 오미 점수와 질량 비율을 입력에 더한 프롬프트(파인튜닝 없음)
 출력: {out}/preds_llm_{tag}_{mode}.csv (긴 표), {out}/raw_{tag}_{mode}.jsonl (모델이 쓴 글)
 
 usage: python llm_taste.py --model Qwen/Qwen3.5-4B --tag q35_4b --modes zs,fs,ft \
@@ -64,13 +66,18 @@ def parse(text: str) -> list[float]:
     return [float(np.clip(d[t], 0, 100)) if t in d else math.nan for t in TASTES]
 
 
-def load(mid: str):
+def load(mid: str, quant4: bool = False):
+    """quant4: 가중치를 4비트(NF4)로 올린다(QLoRA). 40 GB GPU에 27B를 올릴 때만 쓴다."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(mid)
     tok.padding_side = "left"
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
     kw = dict(dtype=amp_dtype(), device_map="cuda")
+    if quant4:
+        from transformers import BitsAndBytesConfig
+        kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                       bnb_4bit_compute_dtype=amp_dtype(), bnb_4bit_use_double_quant=True)
     try:
         model = AutoModelForCausalLM.from_pretrained(mid, **kw)
     except Exception as e:  # 시각 인코더가 붙은 모델
@@ -267,6 +274,8 @@ def main():
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--folds", default="0,1,2,3,4")
     ap.add_argument("--limit", type=int, default=0, help="빠른 점검: 묶음마다 앞의 N개만")
+    ap.add_argument("--rag", default="/content/taste/e1_rag.json", help="rag·ing 모드의 이웃 목록과 재료 점수")
+    ap.add_argument("--load_4bit", type=int, default=0, help="1이면 가중치를 4비트로(40 GB GPU의 27B용)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -277,7 +286,39 @@ def main():
         recipes = recipes.head(args.limit)
     folds = [int(k) for k in args.folds.split(",")]
     modes = args.modes.split(",")
-    tok, model = load(args.model)
+    tok, model = load(args.model, quant4=bool(args.load_4bit))
+
+    if "rag" in modes or "ing" in modes:
+        R = json.load(open(args.rag))
+        by_code = {int(r["code"]): r for _, r in foods.iterrows()}
+
+    if "rag" in modes:
+        rows, raw = [], []
+        for k in folds:
+            ev = train_all[train_all["fold"] == k]
+            if args.limit:
+                ev = ev.head(args.limit)
+            nb = lambda split, r: [by_code[c] for c in R["shots"][split][str(k)][str(int(r["code"]))]]
+            t_ev = generate(tok, model, [render(tok, messages_for(r, nb("food", r))) for _, r in ev.iterrows()], args.bs // 2)
+            t_rc = generate(tok, model, [render(tok, messages_for(r, nb("recipe", r))) for _, r in recipes.iterrows()], args.bs // 2)
+            for items, texts, fm in [(ev, t_ev, -1), (recipes, t_rc, k)]:
+                a, b = to_rows(f"V4_{args.tag}_rag", items, fm, texts)
+                rows += a
+                raw += b
+            log(f"rag fold {k} done")
+        save(out, args.tag, "rag", rows, raw)
+
+    if "ing" in modes:
+        prompts = []
+        for _, r in recipes.iterrows():
+            m = messages_for(r)
+            extra = R["extra"].get(str(int(r["code"])))
+            if extra:
+                m[-1]["content"] += "\n" + extra
+            prompts.append(render(tok, m))
+        texts = generate(tok, model, prompts, args.bs)
+        save(out, args.tag, "ing", *to_rows(f"V4_{args.tag}_ing", recipes, -1, texts))
+        log("example ing:", repr(texts[0])[:200])
 
     if "zs" in modes:
         items = pd.concat([train_all.head(args.limit) if args.limit else train_all, recipes])

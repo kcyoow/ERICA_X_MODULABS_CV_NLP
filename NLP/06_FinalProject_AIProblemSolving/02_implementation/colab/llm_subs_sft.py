@@ -32,7 +32,8 @@ SYSTEM = "You are a culinary expert who suggests ingredient substitutions that f
 
 def user_text(s: dict) -> str:
     ings = ", ".join(x.replace("_", " ") for x in s["ingredients"])
-    return (f"Recipe ingredients: {ings}\nIngredient to replace: {s['source'].replace('_', ' ')}\n"
+    hint = f"{s['hint']}\n" if s.get("hint") else ""  # RAG 실험: 학습 데이터의 대체 통계(+오미 점수)
+    return (f"Recipe ingredients: {ings}\nIngredient to replace: {s['source'].replace('_', ' ')}\n{hint}"
             "Answer with the single best substitute ingredient name only.")
 
 
@@ -105,10 +106,22 @@ def sft(tok, model, rows: list[dict], args):
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / warm) * max(0.0, (steps - s) / steps))
     dt = amp_dtype()
     random.Random(0).shuffle(data)
+    start, ck = 0, (Path(args.ckpt_dir) if args.ckpt_dir else None)
+    if ck and (ck / "state.pt").exists():  # 끊긴 학습 잇기: 데이터 순서는 시드로 같으니 저장된 스텝부터
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        set_peft_model_state_dict(pm, load_file(str(ck / "adapter" / "adapter_model.safetensors")))
+        st = torch.load(ck / "state.pt", map_location="cuda", weights_only=False)
+        opt.load_state_dict(st["opt"])
+        sched.load_state_dict(st["sched"])
+        start = st["step"]
+        log(f"resumed from {ck} at step {start}")
     pm.train()
     t0 = time.time()
     log(f"subs SFT: {len(data)} examples, {steps} steps, batch {B}, micro {args.micro_bs}, ckpt {args.grad_ckpt}")
     for step, i in enumerate(range(0, len(data), B)):
+        if step < start:
+            continue
         b = sorted(data[i:i + B], key=lambda x: len(x[0]))  # 한 스텝 안에서 길이가 비슷한 것끼리 작은 묶음
         for mb in micro_batches(b, args.micro_bs, args.max_tokens):
             L = max(len(x[0]) for x in mb)
@@ -125,6 +138,9 @@ def sft(tok, model, rows: list[dict], args):
         if step % 50 == 0:
             log(f"  step {step}/{steps} loss {loss.item():.3f} ({time.time() - t0:.0f}s, "
                 f"peak {torch.cuda.max_memory_allocated() / 1e9:.1f} GB)")
+        if ck and ((step + 1) % args.ckpt_every == 0 or step + 1 == steps):
+            pm.save_pretrained(str(ck / "adapter"))
+            torch.save({"step": step + 1, "opt": opt.state_dict(), "sched": sched.state_dict()}, ck / "state.pt")
     pm.eval()
     return pm
 
@@ -152,6 +168,9 @@ def main():
     ap.add_argument("--max_tokens", type=int, default=16384, help="작은 묶음 하나의 (개수 × 가장 긴 길이) 상한")
     ap.add_argument("--save", default="", help="sft_eval: 학습 직후 어댑터를 저장할 경로")
     ap.add_argument("--adapter", default="", help="eval: 저장한 어댑터를 얹어 평가(출력 이름은 --tag)")
+    ap.add_argument("--load_4bit", type=int, default=0, help="1이면 가중치를 4비트로(40 GB GPU의 27B용)")
+    ap.add_argument("--ckpt_dir", default="", help="학습 중간 저장·이어 하기 폴더(예: Google Drive)")
+    ap.add_argument("--ckpt_every", type=int, default=100)
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
     out = Path(args.out)
@@ -159,7 +178,7 @@ def main():
     test = [json.loads(l) for l in open(args.test)]
     if args.limit:
         test = test[:args.limit]
-    tok, model = load(args.model)
+    tok, model = load(args.model, quant4=bool(args.load_4bit))
     if args.mode == "eval":
         if args.adapter:
             from peft import PeftModel

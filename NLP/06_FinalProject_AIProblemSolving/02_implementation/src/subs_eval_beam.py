@@ -20,7 +20,13 @@ PROC = ROOT / "data/processed"
 RES = ROOT / "results/subs"
 RUNS = [("beam_q35_4b.jsonl", "subs_testfull.jsonl", "B Qwen3.5-4B 원래 모델"),
         ("beam_q35_4b_subsft.jsonl", "subs_testfull.jsonl", "Qwen3.5-4B Recipe1MSubs 파인튜닝"),
-        ("beam_q35_4b_mtl.jsonl", "subs_testfull.jsonl", "Qwen3.5-4B 여러 과제 함께 파인튜닝")]
+        ("beam_q35_4b_mtl.jsonl", "subs_testfull.jsonl", "Qwen3.5-4B 여러 과제 함께 파인튜닝"),
+        ("beam_q38_27b.jsonl", "subs_testfull.jsonl", "A Qwen3.8-27B 원래 모델(4비트)"),
+        ("beam_q38_27b_subsft.jsonl", "subs_testfull.jsonl", "Qwen3.8-27B Recipe1MSubs 파인튜닝(4비트 QLoRA)")]
+# B 말고 다른 짝끼리의 비교(앞이 뒤보다 얼마나 나은가)
+PAIRS = [("Qwen3.8-27B Recipe1MSubs 파인튜닝(4비트 QLoRA)", "A Qwen3.8-27B 원래 모델(4비트)"),
+         ("Qwen3.5-4B Recipe1MSubs 파인튜닝", "A Qwen3.8-27B 원래 모델(4비트)"),
+         ("Qwen3.8-27B Recipe1MSubs 파인튜닝(4비트 QLoRA)", "Qwen3.5-4B Recipe1MSubs 파인튜닝")]
 
 
 def score(samples: list[dict], cands: dict[int, list[str]], w2i: dict, drop_unmapped: bool = False) -> pd.DataFrame:
@@ -77,6 +83,17 @@ def main() -> None:
                 lo, hi = boot(x)
                 cells.append(f"{100 * x.mean():+.1f} [{100 * lo:+.1f}, {100 * hi:+.1f}]")
             lines.append(f"| {lab} − 원래 | " + " | ".join(cells) + " |")
+    extra = [(a, b) for a, b in PAIRS if a in scored and b in scored]
+    if extra:
+        lines += ["\n**다른 짝의 차이(%p) [95% 구간]** — 모델 크기와 파인튜닝 중 무엇이 더 큰지\n",
+                  "| 비교 | Hit@1 | Hit@3 | Hit@10 | MRR@10 |", "|---|---:|---:|---:|---:|"]
+        for a, b in extra:
+            cells = []
+            for k in ["hit1", "hit3", "hit10", "rr"]:
+                x = (scored[a][k] - scored[b].loc[scored[a].index, k]).values
+                lo, hi = boot(x)
+                cells.append(f"{100 * x.mean():+.1f} [{100 * lo:+.1f}, {100 * hi:+.1f}]")
+            lines.append(f"| {a} − {b} | " + " | ".join(cells) + " |")
     if base is not None:
         lab0 = "B Qwen3.5-4B 원래 모델"
         bd = score(*inputs[lab0], w2i, drop_unmapped=True)
@@ -98,6 +115,9 @@ def main() -> None:
     lines.append("\n두 모델 모두 같은 질문('가장 좋은 대체 재료 하나')과 같은 디코딩(빔 10개)을 쓴다. 공개 값은 같은 평가 세트 전체 기준이고, MRR은 공개 값이 어휘 전체 순위, 우리 값은 후보 10개 안이다. "
                  "정답 세기는 GISMo 논문(Fatemi 외 2023, 2절)과 같다: 같은 레시피·같은 바꿀 재료의 정답이 여러 개면 모두 정답으로 친다. "
                  "바꿀 재료 자신은 정답이 아니고, 우리 후보 목록에서는 자리를 차지한다(GISMo는 순위에서 뺌 → 우리 쪽이 조금 불리).")
+    if any("27B" in lab for lab in scored):
+        lines.append("\n27B는 A100 40 GB에 맞추려고 4비트(NF4)로 불러 평가했고, 27B 파인튜닝도 4비트 모델 위에 LoRA를 붙인 QLoRA다. "
+                     "4B는 모두 bf16이다. 같은 질문, 같은 학습 데이터, 같은 LoRA 설정(r 16, alpha 32, 학습률 2e-4)과 같은 스텝(64개 × 767스텝, 1 에폭)을 썼고, 27B는 Colab, 4B는 Modal의 A100에서 돌렸다.")
     text = "\n".join(lines)
     RES.mkdir(parents=True, exist_ok=True)
     (RES / "beam_summary.md").write_text(text + "\n")
