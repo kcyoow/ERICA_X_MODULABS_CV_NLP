@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
@@ -189,6 +190,16 @@ def rnd(g: float) -> float:
     return round(g, 1) if g < 5 else round(g * 2) / 2
 
 
+# 양 조절기 설정(src/kr_modify와 같다, 12/8 추가)
+NEW_MARGIN, NEW_WEIGHT = 0.9, 500.0  # 원래 거의 없던 맛이 기준의 90%를 넘으면 목표 함수에 큰 벌점
+MAIN_RANGE = (0.7, 1.3)              # only로 받은 재료 중 양념이 아닌 것(주재료)의 배율 범위
+
+
+def step(g: float) -> float:
+    """rnd의 한 칸."""
+    return 0.1 if g < 5 else 0.5
+
+
 def options_block(case: dict, show: int = 4) -> str:
     """계산기 후보 표: 재료 하나만 바꿔 요청한 맛을 목표에 맞추는 양(계산기가 미리 계산). LLM은 고르기만 한다.
 
@@ -271,7 +282,8 @@ def feedback(case: dict, text: str) -> tuple[bool, str]:
 
 def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
           only: set[str] | None = None) -> tuple[list[dict], dict] | None:
-    """src/kr_modify.solve와 같다(계산기 양 조절기). only를 주면 그 재료만 양을 바꾼다. add는 더할 재료 하나(없으면 None)."""
+    """src/kr_modify.solve와 같다(계산기 양 조절기, 12/8에 고친 것 포함). only를 주면 그 재료만 양을 바꾼다
+    (양념은 0–2.5배, 양념이 아닌 재료는 MAIN_RANGE 안). add는 더할 재료 하나(없으면 None)."""
     import numpy as np
     from scipy.optimize import minimize
 
@@ -283,6 +295,7 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
         return None
     tot = v0["mass"]
     others = [t for t in TASTES if t != taste and v0[t] >= BASE_MIN[t]]
+    absent = [t for t in TASTES if t != taste and v0[t] < BASE_MIN[t]]
 
     def build(x):
         out = [dict(i) for i in items]
@@ -301,6 +314,10 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
         v1 = vector(build(x))
         ch = change(v0, v1)
         j = 50 * (ch[taste] - goal) ** 2 + sum(10 * ch[o] ** 2 for o in others if np.isfinite(ch[o]))
+        for a in absent:  # 원래 거의 없던 맛이 기준 가까이 올라오면 벌점
+            over = (v1[a] - max(v0[a], NEW_MARGIN * BASE_MIN[a])) / BASE_MIN[a]
+            if over > 0:
+                j += NEW_WEIGHT * over ** 2
         j += 0.05 * sum(np.sqrt((x[i] - 1) ** 2 + 1e-4) for i in range(len(levers)))
         moved = sum(items[k]["grams"] * np.sqrt((x[i] - 1) ** 2 + 1e-6) for i, k in enumerate(levers))
         if add is not None:
@@ -310,7 +327,8 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
             j += 0.5 * (x[-1] / tot) + 0.05 * np.sqrt(x[-1] ** 2 + 1e-4) / tot
         return j
 
-    bounds = [(0.0, 2.5)] * len(levers) + ([(0.0, 0.1 * tot)] if add is not None else [])
+    lev_bounds = [(0.0, 2.5) if is_lever(items[k]["name"]) else MAIN_RANGE for k in levers]
+    bounds = lev_bounds + ([(0.0, 0.1 * tot)] if add is not None else [])
     starts = [[1.0] * len(levers) + ([0.0] if add is not None else [])]
     if add is not None:
         starts += [[1.0] * len(levers) + [f * tot] for f in (0.0005, 0.002, 0.01)]
@@ -318,11 +336,43 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
     best = min((minimize(obj, x0, bounds=bounds, method="L-BFGS-B") for x0 in starts), key=lambda r: r.fun)
     x = np.array(best.x)
     x[: len(levers)] = np.where(np.abs(x[: len(levers)] - 1) < 0.03, 1.0, x[: len(levers)])
-    out = build(x)
-    for o in out:
-        o["grams"] = rnd(o["grams"])
-    out = [o for o in out if o["grams"] > 0]
-    return out, checks(v0, vector(out), items, out, taste, goal)
+
+    def assemble(lev: dict, addg: float) -> list[dict]:
+        """바꾼 재료의 양(재료 번호 → g)과 더한 양으로 답을 만든다. 안 바꾼 재료는 원래 양 그대로 둔다."""
+        out = [dict(i) for i in items]
+        for k, g in lev.items():
+            out[k]["grams"] = g
+        if add is not None and addg > 0:
+            hit = [o for o in out if o["name"] == add]
+            if hit:
+                hit[0]["grams"] = rnd(hit[0]["grams"] + addg)
+            else:
+                out.append({"name": add, "grams": addg})
+        return [o for o in out if o["grams"] > 0]
+
+    span = {k: (lev_bounds[j][0] * items[k]["grams"], lev_bounds[j][1] * items[k]["grams"]) for j, k in enumerate(levers)}
+    inside = lambda k, g: span[k][0] - 1e-9 <= g <= span[k][1] + 1e-9  # noqa: E731
+    lev = {}
+    for j, k in enumerate(levers):
+        if x[j] != 1.0:
+            g = rnd(items[k]["grams"] * x[j])
+            if inside(k, g):  # 반올림으로 범위를 벗어나면 안 바꾼 것으로
+                lev[k] = g
+    addg = rnd(float(x[-1])) if add is not None else 0.0
+    out = assemble(lev, addg)
+    r = checks(v0, vector(out), items, out, taste, goal)
+    if not r["pass"] and 0 < len(lev) + (add is not None) <= 4:
+        # 반올림 때문에 떨어졌을 수 있다. 한 칸 위·아래를 시험해 검사를 통과하는 답 중 변화가 가장 작은 것을 쓴다.
+        opts = [(k, sorted({v for v in (round(g + d * step(g), 1) for d in (-1, 0, 1)) if inside(k, v)})) for k, g in lev.items()]
+        if add is not None:
+            opts.append((None, sorted({v for v in (round(addg + d * step(addg), 1) for d in (-1, 0, 1)) if 0 <= v <= 0.1 * tot})))
+        for combo in itertools.product(*[o for _, o in opts]):
+            pick = {k: g for (k, _), g in zip(opts, combo) if k is not None}
+            cand = assemble(pick, next((g for (k, _), g in zip(opts, combo) if k is None), 0.0))
+            rc = checks(v0, vector(cand), items, cand, taste, goal)
+            if rc["pass"] and (not r["pass"] or rc["shape"] < r["shape"]):
+                out, r = cand, rc
+    return out, r
 
 
 def choice(case: dict, items1: list[dict] | None) -> tuple[set[str], str | None] | None:

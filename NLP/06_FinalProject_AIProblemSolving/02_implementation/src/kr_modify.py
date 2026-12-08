@@ -6,7 +6,8 @@ D: 요청한 맛(짠·단·감칠·신)을 목표(±15% 또는 ±30%)만큼 바�
 검사(모두 통과해야 정답으로 씀): |요청 맛 변화 − 목표| ≤ 5%p, 다른 맛 |변화| ≤ 5%(원래 값이 기준 BASE_MIN 이상일 때),
    원래 기준 미만이던 맛이 기준 이상으로 새로 생기지 않음(12/8 추가), 바뀐 재료 ≤ 3개, 총량 변화 ≤ 10%.
    재료는 이름별로 합쳐서 센다(12/8 수정: 같은 이름이 두 번 나오는 레시피에서 원래 재료를 합치지 않던 것을 고침).
-   주의: 양 조절기(solve)의 목표 함수는 아직 새로 생기는 맛을 보지 않는다. 그런 답은 검사에서 떨어진다.
+   양 조절기(solve)도 12/8에 고쳤다: 새로 생기는 맛에 벌점, 바꾼 재료만 반올림, 반올림 한 칸 위·아래 시험,
+   only로 받은 주재료는 0.7~1.3배 안(설명은 solve 머리말). 이 파일을 다시 실행하면 학습·평가 정답이 새 양 조절기로 바뀐다.
 데이터: 식약처 COOKRCP01 중 재료 양이 다 g·ml이고 성분을 아는 질량이 90% 이상인 레시피.
    레시피 단위로 학습 70% / 검증 15% / 평가 15% (시드 0).
 출력(data/processed/, 로컬 전용): f2_train.jsonl, f2_val.jsonl, f2_test.jsonl(평가 사례, D의 답 포함), f2_stats.json
@@ -14,6 +15,7 @@ D: 요청한 맛(짠·단·감칠·신)을 목표(±15% 또는 ±30%)만큼 바�
 """
 from __future__ import annotations
 
+import itertools
 import json
 import random
 import sys
@@ -99,10 +101,25 @@ def checks(v0: dict, v1: dict, items0: list[dict], items1: list[dict], taste: st
     return r
 
 
+# 양 조절기 설정(12/8 추가). 값은 임시로 정했다. 요리로 자연스러운지는 사람 평가로 확인해야 한다.
+NEW_MARGIN, NEW_WEIGHT = 0.9, 500.0  # 원래 거의 없던 맛이 기준의 90%를 넘으면 목표 함수에 큰 벌점을 준다
+MAIN_RANGE = (0.7, 1.3)              # only로 받은 재료 중 양념이 아닌 것(주재료)은 이 배율 안에서만 움직인다
+
+
+def step(g: float) -> float:
+    """rnd의 한 칸."""
+    return 0.1 if g < 5 else 0.5
+
+
 def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
           only: set[str] | None = None) -> tuple[list[dict], dict] | None:
     """add: 더할 수 있는 재료. "v1"(기본)은 올리는 요청에만 그 맛의 더하기 재료(학습 데이터를 만든 규칙). src/d2_eval은 다른 재료도 시험한다.
-    only: 주면 이 이름의 재료만 양을 바꾼다(양념이 아니어도). src/hybrid_eval에서 LLM이 고른 재료로 제한할 때 쓴다."""
+    only: 주면 이 이름의 재료만 양을 바꾼다. src/hybrid_eval에서 LLM이 고른 재료로 제한할 때 쓴다.
+          양념(is_lever)은 0–2.5배, 양념이 아닌 재료는 MAIN_RANGE 안에서만 움직인다.
+    12/8에 세 가지를 고쳤다. 저장된 학습·평가 정답(f2_train, f2_test의 d_items)은 고치기 전 것이다.
+      1) 원래 거의 없던 맛이 새로 생기지 않게 벌점을 둔다(검사에서 떨어지는 답을 내지 않게).
+      2) 바꾼 재료만 반올림한다(안 바꾼 재료는 원래 양 그대로. 전에는 0.05 g 미만 재료가 반올림으로 사라졌다).
+      3) 반올림한 답이 검사에서 떨어지면 반올림 한 칸 위·아래를 시험한다(전에는 소금 0.04 g이 0 g이 되어 '변화 없음'이 됐다)."""
     v0 = vector(items)
     levers = [k for k, i in enumerate(items) if (i["name"] in only if only is not None else is_lever(i["name"]))]
     if add == "v1":
@@ -111,6 +128,7 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
         return None
     tot = v0["mass"]
     others = [t for t in TASTES if t != taste and v0[t] >= BASE_MIN[t]]
+    absent = [t for t in TASTES if t != taste and v0[t] < BASE_MIN[t]]
 
     def build(x):
         out = [dict(i) for i in items]
@@ -129,6 +147,10 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
         v1 = vector(build(x))
         ch = change(v0, v1)
         j = 50 * (ch[taste] - goal) ** 2 + sum(10 * ch[o] ** 2 for o in others if np.isfinite(ch[o]))
+        for a in absent:  # 원래 거의 없던 맛이 기준 가까이 올라오면 벌점
+            over = (v1[a] - max(v0[a], NEW_MARGIN * BASE_MIN[a])) / BASE_MIN[a]
+            if over > 0:
+                j += NEW_WEIGHT * over ** 2
         j += 0.05 * sum(np.sqrt((x[i] - 1) ** 2 + 1e-4) for i in range(len(levers)))  # 바꾸는 재료 수를 줄이는 쪽으로
         moved = sum(items[k]["grams"] * np.sqrt((x[i] - 1) ** 2 + 1e-6) for i, k in enumerate(levers))
         if add is not None:
@@ -138,7 +160,8 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
             j += 0.5 * (x[-1] / tot) + 0.05 * np.sqrt(x[-1] ** 2 + 1e-4) / tot
         return j
 
-    bounds = [(0.0, 2.5)] * len(levers) + ([(0.0, 0.1 * tot)] if add is not None else [])
+    lev_bounds = [(0.0, 2.5) if is_lever(items[k]["name"]) else MAIN_RANGE for k in levers]
+    bounds = lev_bounds + ([(0.0, 0.1 * tot)] if add is not None else [])
     starts = [[1.0] * len(levers) + ([0.0] if add is not None else [])]
     if add is not None:  # 더하기 재료는 아주 적은 양부터 여러 출발점(표고의 GMP처럼 상승 효과가 큰 경우)
         starts += [[1.0] * len(levers) + [f * tot] for f in (0.0005, 0.002, 0.01)]
@@ -146,11 +169,43 @@ def solve(items: list[dict], taste: str, goal: float, add: str | None = "v1",
     best = min((minimize(obj, x0, bounds=bounds, method="L-BFGS-B") for x0 in starts), key=lambda r: r.fun)
     x = np.array(best.x)
     x[: len(levers)] = np.where(np.abs(x[: len(levers)] - 1) < 0.03, 1.0, x[: len(levers)])  # 아주 작은 변화는 안 바꾼 것으로
-    out = build(x)
-    for o in out:
-        o["grams"] = rnd(o["grams"])
-    out = [o for o in out if o["grams"] > 0]
-    return out, checks(v0, vector(out), items, out, taste, goal)
+
+    def assemble(lev: dict, addg: float) -> list[dict]:
+        """바꾼 재료의 양(재료 번호 → g)과 더한 양으로 답을 만든다. 안 바꾼 재료는 원래 양 그대로 둔다."""
+        out = [dict(i) for i in items]
+        for k, g in lev.items():
+            out[k]["grams"] = g
+        if add is not None and addg > 0:
+            hit = [o for o in out if o["name"] == add]
+            if hit:
+                hit[0]["grams"] = rnd(hit[0]["grams"] + addg)
+            else:
+                out.append({"name": add, "grams": addg})
+        return [o for o in out if o["grams"] > 0]
+
+    span = {k: (lev_bounds[j][0] * items[k]["grams"], lev_bounds[j][1] * items[k]["grams"]) for j, k in enumerate(levers)}
+    inside = lambda k, g: span[k][0] - 1e-9 <= g <= span[k][1] + 1e-9  # noqa: E731
+    lev = {}
+    for j, k in enumerate(levers):
+        if x[j] != 1.0:
+            g = rnd(items[k]["grams"] * x[j])
+            if inside(k, g):  # 반올림으로 범위를 벗어나면 안 바꾼 것으로
+                lev[k] = g
+    addg = rnd(float(x[-1])) if add is not None else 0.0
+    out = assemble(lev, addg)
+    r = checks(v0, vector(out), items, out, taste, goal)
+    if not r["pass"] and 0 < len(lev) + (add is not None) <= 4:
+        # 반올림 때문에 떨어졌을 수 있다. 한 칸 위·아래를 시험해 검사를 통과하는 답 중 변화가 가장 작은 것을 쓴다.
+        opts = [(k, sorted({v for v in (round(g + d * step(g), 1) for d in (-1, 0, 1)) if inside(k, v)})) for k, g in lev.items()]
+        if add is not None:
+            opts.append((None, sorted({v for v in (round(addg + d * step(addg), 1) for d in (-1, 0, 1)) if 0 <= v <= 0.1 * tot})))
+        for combo in itertools.product(*[o for _, o in opts]):
+            pick = {k: g for (k, _), g in zip(opts, combo) if k is not None}
+            cand = assemble(pick, next((g for (k, _), g in zip(opts, combo) if k is None), 0.0))
+            rc = checks(v0, vector(cand), items, cand, taste, goal)
+            if rc["pass"] and (not r["pass"] or rc["shape"] < r["shape"]):
+                out, r = cand, rc
+    return out, r
 
 
 def fmt_items(items: list[dict]) -> str:
